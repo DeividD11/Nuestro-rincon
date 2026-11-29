@@ -238,3 +238,14 @@ test('la persistencia local de borradores también está aislada del controlador
   assert.match(service, /export function persistEmergencyDraft\(controller/);
   assert.match(service, /export async function hydrateEditorFromLocal\(controller/);
 });
+
+
+test('el ID idempotente de un borrador nuevo se persiste localmente antes de la creación remota', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../assets/js/services/draft-sync-service.js', import.meta.url), 'utf8');
+  const createBlock = source.slice(source.indexOf('if (!snapshot.letterId) {'));
+  const requestId = createBlock.indexOf('const creationRequestId = snapshot.creationRequestId || crypto.randomUUID();');
+  const persist = createBlock.indexOf('await putLocalDraft({ key: storageKey, ...snapshot });');
+  const remoteCreate = createBlock.indexOf('controller.repository.createDraft({ creationRequestId');
+  assert.ok(requestId >= 0 && persist > requestId && remoteCreate > persist);
+});

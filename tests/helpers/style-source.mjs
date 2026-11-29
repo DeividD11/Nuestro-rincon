@@ -9,7 +9,9 @@ const stylesheetFiles = [
   'security-panels.css',
   'correspondence.css',
   'accessibility.css',
-  'recovery.css'
+  'recovery.css',
+  'theme-transition.css',
+  'theme-light-polish.css'
 ];
 
 /** Devuelve el CSS en el mismo orden en que index.html lo carga. */

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const required = [
   'index.html', '404.html', '.nojekyll', 'manifest.webmanifest', 'service-worker.js',
-  'assets/css/app.css', 'assets/css/app-components.css', 'assets/css/app-auth.css', 'assets/css/editor.css', 'assets/css/dialogs.css', 'assets/css/security-panels.css', 'assets/css/correspondence.css', 'assets/css/accessibility.css', 'assets/css/recovery.css', 'assets/css/theme-transition.css', 'assets/icons/mark.svg',
+  'assets/css/app.css', 'assets/css/app-components.css', 'assets/css/app-auth.css', 'assets/css/editor.css', 'assets/css/dialogs.css', 'assets/css/security-panels.css', 'assets/css/correspondence.css', 'assets/css/accessibility.css', 'assets/css/recovery.css', 'assets/css/theme-transition.css', 'assets/css/theme-light-polish.css', 'assets/icons/mark.svg',
   'assets/js/app.js', 'assets/js/config/app-config.js',
   'assets/js/models/app-state.js', 'assets/js/views/app-view.js', 'assets/js/views/auth-view.js', 'assets/js/views/correspondence-view.js', 'assets/js/views/settings-view.js',
   'assets/js/controllers/app-controller.js', 'assets/js/controllers/app-submit-handler.js', 'assets/js/controllers/app-click-handler.js', 'assets/js/controllers/app-initialization-controller.js', 'assets/js/controllers/app-event-coordinator-controller.js', 'assets/js/controllers/session-lifecycle-controller.js',
@@ -242,7 +242,7 @@ if (await access(join(root, 'public')).then(() => true).catch(() => false)) {
 
 
 const accessibilityHtml = await readFile(join(root, 'index.html'), 'utf8');
-const cssOrder = ['app.css','app-components.css','app-auth.css','editor.css','dialogs.css','security-panels.css','correspondence.css','accessibility.css','recovery.css'];
+const cssOrder = ['app.css','app-components.css','app-auth.css','editor.css','dialogs.css','security-panels.css','correspondence.css','accessibility.css','recovery.css','theme-transition.css','theme-light-polish.css'];
 const cssPositions = cssOrder.map(file => accessibilityHtml.indexOf(`./assets/css/${file}`));
 if (cssPositions.some(position => position < 0) || cssPositions.some((position, index) => index > 0 && position <= cssPositions[index - 1])) {
   failures.push('Las hojas CSS modulares deben cargarse en orden de cascada estable.');

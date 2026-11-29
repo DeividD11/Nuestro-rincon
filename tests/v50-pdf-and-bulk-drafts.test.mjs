@@ -58,7 +58,7 @@ test('la acción masiva está en Papelera y procesa todas sus páginas sin afect
   assert.match(clicks, /if \(this\._bulkPurgingTrash\) break;/);
   assert.match(draft, /async deleteAllTrash\(\)/);
   assert.match(draft, /repository\.list\('trash', '', cursor, 100\)/);
-  assert.match(draft, /repository\.purge\(id\)/);
+  assert.match(draft, /repository\.purgeMany\(batch\)/);
   assert.match(draft, /pending_other_participant/);
   assert.match(draft, /already_confirmed_waiting/);
   assert.doesNotMatch(draft.slice(draft.indexOf('async deleteAllTrash'), draft.indexOf('async discardLetter')), /repository\.list\('drafts'/);

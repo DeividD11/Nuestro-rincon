@@ -149,7 +149,7 @@ test('la hoja de estilos contempla foco visible, áreas táctiles y movimiento r
   assert.match(css, /#page-heading:focus[\s\S]*?outline: 0 !important;[\s\S]*?box-shadow: none !important;/);
   assert.match(css, /@media \(pointer: coarse\)[\s\S]*?min-width: 44px[\s\S]*?min-height: 44px/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(css, /:root \{ --muted: #71625b; \}/);
+  assert.match(css, /:root \{ --muted: #6b5a52; \}/);
 });
 
 test('el README coincide con el baseline v11 y la distribución ZIP omite artefactos privados', async () => {

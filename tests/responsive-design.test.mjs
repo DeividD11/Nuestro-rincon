@@ -43,3 +43,13 @@ test('los controles y superficies tienen estados de foco visibles y adaptación 
   assert.match(css, /env\(safe-area-inset-bottom\)/);
   assert.match(css, /\.letter-card:not\(\.compact\) \{[\s\S]*display:\s*grid/);
 });
+
+
+test('el botón Imagen usa columnas internas para contener icono y etiqueta en cualquier ancho', async () => {
+  const css = await readCssBundle();
+  assert.match(css, /\.app-shell \.editor-toolbar > \.image-tool-btn\s*\{[\s\S]*box-sizing:\s*border-box[\s\S]*display:\s*grid !important[\s\S]*grid-template-columns:\s*18px minmax\(0, 1fr\)[\s\S]*width:\s*100px[\s\S]*flex:\s*0 0 100px[\s\S]*overflow:\s*hidden/);
+  assert.match(css, /\.app-shell \.editor-toolbar > \.image-tool-btn > \.image-tool-icon\s*\{[\s\S]*grid-column:\s*1[\s\S]*width:\s*18px[\s\S]*max-width:\s*18px/);
+  assert.match(css, /\.app-shell \.editor-toolbar > \.image-tool-btn > span\s*\{[\s\S]*grid-column:\s*2[\s\S]*display:\s*block !important[\s\S]*min-width:\s*0[\s\S]*overflow:\s*hidden[\s\S]*white-space:\s*nowrap/);
+  assert.match(css, /@media \(max-width: 440px\)[\s\S]*\.app-shell \.editor-toolbar > \.image-tool-btn > span\s*\{ display: block !important; \}/);
+  assert.doesNotMatch(css, /@media \(max-width: 440px\)[\s\S]*\.app-shell \.image-tool-btn > span \{ display:none !important; \}/);
+});

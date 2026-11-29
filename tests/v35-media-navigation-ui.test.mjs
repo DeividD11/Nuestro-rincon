@@ -41,12 +41,15 @@ test('el botón de revocación masiva solo se renderiza cuando hay al menos otra
   assert.doesNotMatch(view, /sessions\.some\(item => item\.isCurrent\)\s*\?\s*'<button[^']*revoke-other-sessions/s);
 });
 
-test('el botón de imagen pasa a icono compacto en móviles y conserva su nombre accesible', async () => {
+test('el botón de imagen conserva icono y etiqueta dentro de una cuadrícula interna también en móvil', async () => {
   const view = await read('../assets/js/views/correspondence-view.js');
-  const css = await read('../assets/css/app.css');
+  const css = await read('../assets/css/theme-light-polish.css');
+  const baseCss = await read('../assets/css/app.css');
   assert.match(view, /class="tool-btn image-tool-btn"[^>]*aria-label="Insertar imagen en la carta"/);
-  assert.match(css, /@media \(max-width: 440px\)[\s\S]*?\.app-shell \.image-tool-btn > span \{ display:none !important; \}/);
-  assert.match(css, /\.app-shell \.image-tool-btn \{ width:44px; min-width:44px; min-height:44px;/);
+  assert.match(css, /grid-template-columns: 18px minmax\(0, 1fr\)/);
+  assert.match(css, /\.app-shell \.editor-toolbar > \.image-tool-btn > span[\s\S]*?display: block !important/);
+  assert.match(css, /@media \(max-width: 440px\)[\s\S]*?\.app-shell \.editor-toolbar > \.image-tool-btn > span \{ display: block !important; \}/);
+  assert.doesNotMatch(baseCss, /@media \(max-width: 440px\)[\s\S]*?\.app-shell \.image-tool-btn > span \{ display:none !important; \}/);
 });
 
 test('guardar borrador navega automáticamente a Borradores cuando existe una copia segura', async () => {

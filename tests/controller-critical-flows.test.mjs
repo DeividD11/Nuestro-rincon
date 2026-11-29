@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { NavigationController } from '../assets/js/controllers/navigation-controller.js';
 import { LetterController } from '../assets/js/controllers/letter-controller.js';
 import { DraftController } from '../assets/js/controllers/draft-controller.js';
 import { SettingsController } from '../assets/js/controllers/settings-controller.js';
+import { sameDraftEditor } from '../assets/js/services/draft-sync-service.js';
 
 const previousGlobals = {};
 function installGlobal(name, value) {
@@ -315,4 +317,142 @@ test('NavigationController gestiona foco ausente, foco preventScroll y fallback 
   } }) };
   assert.equal(controller.focusPageHeading(), true);
   assert.deepEqual(calls, [{ preventScroll: true }, undefined]);
+});
+
+
+test('DraftController conserva el borrador local y programa el reintento cuando Supabase limita escrituras', async () => {
+  const controller = Object.create(DraftController.prototype);
+  controller.session = { user: { id: 'user-1' } };
+  controller.localDraftKeyFor = value => `${controller.session.user.id}:${value}`;
+  controller.state = {};
+  controller.discardedDraftIds = new Set();
+  controller.draftSyncQueue = { enqueue: async (_key, task) => task() };
+  controller.lastDraftSyncStartedAt = 0;
+  controller.draftSyncNotBefore = 0;
+  controller.syncDraftSnapshot = async () => { throw Object.assign(new Error('límite'), { status: 429, code: 'RATE_LIMITED', retryAfterSeconds: 17 }); };
+  const scheduled = [];
+  controller.scheduleDraftSyncRetry = (key, seconds) => scheduled.push([key, seconds]);
+
+  const result = await controller.enqueueDraftSync({ letterId: 'letter-1' }, 'user-1:letter:letter-1');
+  assert.deepEqual(result, { status: 'local', rateLimited: true, retryAfterSeconds: 17 });
+  assert.deepEqual(scheduled, [['user-1:letter:letter-1', 17]]);
+});
+
+test('DraftController limita a ocho segundos la frecuencia de sincronización automática', async () => {
+  const controller = Object.create(DraftController.prototype);
+  controller.session = { user: { id: 'user-1' } };
+  controller.localDraftKeyFor = value => `${controller.session.user.id}:${value}`;
+  controller.state = {};
+  controller.discardedDraftIds = new Set();
+  controller.draftSyncQueue = { enqueue: async (_key, task) => task() };
+  controller.lastDraftSyncStartedAt = Date.now() - 900;
+  controller.draftSyncNotBefore = 0;
+  let syncCalls = 0;
+  controller.syncDraftSnapshot = async () => { syncCalls++; return { status: 'saved' }; };
+  const scheduled = [];
+  controller.scheduleDraftSyncRetry = (key, seconds) => scheduled.push([key, seconds]);
+
+  const result = await controller.enqueueDraftSync({ letterId: 'letter-2' }, 'user-1:letter:letter-2');
+  assert.equal(result.status, 'local');
+  assert.equal(result.deferred, true);
+  assert.equal(syncCalls, 0);
+  assert.equal(scheduled[0][0], 'user-1:letter:letter-2');
+  assert.ok(scheduled[0][1] >= 7);
+});
+
+
+test('pulsar Escribir carta desde la navegación inicia una composición vacía y conserva la anterior', async () => {
+  const calls = [];
+  const controller = Object.assign(Object.create(NavigationController.prototype), {
+    state: {
+      route: 'write', search: '', editor: {
+        letterId: null, creationRequestId: 'previous-compose', title: 'Mi borrador anterior',
+        body: '<p>Contenido que debe conservarse</p>', revision: 1, savedAt: new Date().toISOString()
+      },
+      notifications: [], localReplyDrafts: [], mobileNavOpen: false
+    },
+    localDraftKey: 'user-1:new:previous',
+    localDraftKeyFor: key => `user-1:${key}`,
+    readEditorFromDom: () => ({ title: 'Mi borrador anterior', body: '<p>Contenido que debe conservarse</p>' }),
+    hasDraftBody: body => Boolean(String(body || '').replace(/<[^>]*>/g, '').trim()),
+    queueDraftSync: (snapshot, key) => calls.push({ snapshot, key }),
+    readEmergencyDraft: () => null,
+    clearEmptyNewDraft: async () => {},
+    render() { calls.push({ rendered: true }); },
+    focusPageHeading() {},
+    hydrateEditorFromLocal: async () => {},
+    saveDraft: async () => null,
+    root: { querySelector: () => null }
+  });
+  installGlobal('window', { clearTimeout() {} });
+  installGlobal('location', { hash: '#/write' });
+  installGlobal('history', { replaceState() {} });
+  try {
+    await NavigationController.prototype.openRoute.call(controller, 'write', true, { focus: true, newComposition: true });
+    assert.equal(calls[0].key, 'user-1:new:previous');
+    assert.equal(calls[0].snapshot.body, '<p>Contenido que debe conservarse</p>');
+    assert.notEqual(controller.localDraftKey, 'user-1:new:previous');
+    assert.equal(controller.state.editor.title, '');
+    assert.equal(controller.state.editor.body, '');
+    assert.notEqual(controller.state.editor.creationRequestId, 'previous-compose');
+    const handler = await readFile(new URL('../assets/js/controllers/app-click-handler.js', import.meta.url), 'utf8');
+    assert.match(handler, /route === 'write' \? \{ newComposition: true \} : \{\}/);
+  } finally { restoreGlobals(); }
+});
+
+
+test('iniciar una carta nueva no vuelve a escribir un borrador remoto que ya estaba confirmado', async () => {
+  const calls = [];
+  const controller = Object.assign(Object.create(NavigationController.prototype), {
+    state: {
+      route: 'write', search: '', editor: {
+        letterId: 'remote-letter-1', creationRequestId: 'confirmed-compose', title: 'Borrador guardado',
+        body: '<p>Contenido confirmado</p>', revision: 3, saved: true, localOnly: false,
+        pendingSync: false, savedAt: new Date().toISOString()
+      },
+      notifications: [], localReplyDrafts: [], mobileNavOpen: false
+    },
+    localDraftKey: 'user-1:letter:remote-letter-1',
+    localDraftKeyFor: key => `user-1:${key}`,
+    readEditorFromDom: () => ({ title: 'Borrador guardado', body: '<p>Contenido confirmado</p>' }),
+    hasDraftBody: body => Boolean(String(body || '').replace(/<[^>]*>/g, '').trim()),
+    queueDraftSync: (...args) => calls.push(['sync', ...args]),
+    readEmergencyDraft: () => null,
+    clearEmptyNewDraft: async () => {},
+    render() {}, focusPageHeading() {},
+    hydrateEditorFromLocal: async () => {},
+    saveDraft: async () => null,
+    root: { querySelector: () => null }
+  });
+  installGlobal('window', { clearTimeout() {} });
+  installGlobal('location', { hash: '#/write' });
+  installGlobal('history', { replaceState() {} });
+  try {
+    await NavigationController.prototype.openRoute.call(controller, 'write', true, { focus: true, newComposition: true });
+    assert.equal(calls.length, 0, 'un borrador ya sincronizado no genera otra escritura remota');
+    assert.equal(controller.state.editor.title, '');
+    assert.equal(controller.state.editor.body, '');
+    assert.notEqual(controller.localDraftKey, 'user-1:letter:remote-letter-1');
+  } finally { restoreGlobals(); }
+});
+
+test('una sincronización tardía no confunde dos composiciones nuevas con letterId nulo', () => {
+  assert.equal(sameDraftEditor(
+    { letterId: null, creationRequestId: 'new-compose' },
+    { letterId: null, creationRequestId: 'saved-compose' }
+  ), false);
+  assert.equal(sameDraftEditor(
+    { letterId: null, creationRequestId: 'same-compose' },
+    { letterId: null, creationRequestId: 'same-compose' }
+  ), true);
+  assert.equal(sameDraftEditor(
+    { letterId: 'letter-1', creationRequestId: '' },
+    { letterId: null, creationRequestId: 'older-request' },
+    'letter-1'
+  ), true);
+  assert.equal(sameDraftEditor(
+    { letterId: null, creationRequestId: '' },
+    { letterId: null, creationRequestId: '' },
+    'letter-1'
+  ), false);
 });

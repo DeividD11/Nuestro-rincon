@@ -139,6 +139,7 @@ export class AppEventCoordinatorController {
       if (readPendingRecovery()) return;
       this.sessionPoller?.wake();
       this.notificationPoller?.wake();
+      this.retryQueuedDraftSync?.().catch(() => {});
       if (this.state.editor) this.saveDraft(true).catch(() => {});
       this.syncPendingLocalDrafts().catch(() => {});
       showToast('Conexión restablecida. Se intentará sincronizar el borrador.', 'success');
@@ -265,7 +266,9 @@ export class AppEventCoordinatorController {
       const path = String(stamp.dataset.imagePath || '');
       const match = path.match(pattern);
       const allowedBaseIds = [letterId, String(stamp.dataset.replyToLetterId || '')].filter(Boolean);
-      if (!match || !allowedBaseIds.includes(match[1]) || !/^[0-9a-f-]{36}$/i.test(letterId)) {
+      const senderId = String(stamp.dataset.senderId || '');
+      if (!match || !allowedBaseIds.includes(match[1]) || !/^[0-9a-f-]{36}$/i.test(letterId)
+        || (senderId && match[2] !== senderId)) {
         stamp.classList.remove('has-image', 'is-loading', 'is-pending-source');
         stamp.querySelector('img')?.remove();
         return;

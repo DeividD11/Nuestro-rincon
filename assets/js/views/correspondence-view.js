@@ -32,30 +32,35 @@ function safePrivateImageUrl(source) {
     return '';
 }
 
-function renderLetterStamp(item, icon) {
+function renderLetterStamp(item, icon, extraClass = '') {
     const source = String(item?.firstImageUrl || '');
     const safeSource = safePrivateImageUrl(source);
-    const path = firstImagePathFromBody(item?.body || '');
-    const letterId = String(item?.letterId || item?.id || '');
+    const stampClass = extraClass ? `letter-stamp ${escapeHtml(extraClass)}` : 'letter-stamp';
+    const imageStampClass = extraClass ? `${stampClass} has-image is-loading` : 'letter-stamp has-image is-loading';
+    const path = String(item?.firstImagePath || firstImagePathFromBody(item?.body || ''));
+    // Las notificaciones guardan `id` como ID de notificación; para firmar una
+    // imagen privada necesitamos el ID de la carta (`letter_id`).
+    const letterId = String(item?.letterId || item?.letter_id || item?.id || '');
+    const senderId = String(item?.sender_id || '');
     const pathMatch = path.match(LETTER_MEDIA_PATH);
     const allowedBaseIds = [letterId, String(item?.reply_to_letter_id || '')].filter(Boolean);
     const pathBelongsToLetter = Boolean(pathMatch && allowedBaseIds.includes(pathMatch[1])
-      && (!item?.sender_id || pathMatch[2] === String(item.sender_id)));
+      && (!senderId || pathMatch[2] === senderId));
     const parentLetterId = String(item?.reply_to_letter_id || '');
     const previewAttributes = pathBelongsToLetter
-      ? `data-letter-id="${escapeHtml(letterId)}" data-reply-to-letter-id="${escapeHtml(parentLetterId)}" data-image-path="${escapeHtml(path)}"`
+      ? `data-letter-id="${escapeHtml(letterId)}" data-sender-id="${escapeHtml(senderId)}" data-reply-to-letter-id="${escapeHtml(parentLetterId)}" data-image-path="${escapeHtml(path)}"`
       : '';
 
     if (safeSource) {
-      return `<div class="letter-stamp has-image is-loading" ${previewAttributes} aria-hidden="true"><span class="letter-stamp-fallback"><span class="letter-stamp-fallback-mark">▧</span></span><img src="${escapeHtml(safeSource)}" alt="" width="96" height="96" loading="lazy" decoding="async" fetchpriority="low" referrerpolicy="no-referrer"></div>`;
+      return `<div class="${imageStampClass}" ${previewAttributes} aria-hidden="true"><span class="letter-stamp-fallback"><span class="letter-stamp-fallback-mark">▧</span></span><img src="${escapeHtml(safeSource)}" alt="" width="96" height="96" loading="lazy" decoding="async" fetchpriority="low" referrerpolicy="no-referrer"></div>`;
     }
 
     // Los borradores sin URL del listado se hidratan a partir de la primera ruta
     // privada; el servidor vuelve a validar carta, propietario y participante.
     if (pathBelongsToLetter) {
-      return `<div class="letter-stamp has-image is-loading is-pending-source" ${previewAttributes} aria-hidden="true"><span class="letter-stamp-fallback"><span class="letter-stamp-fallback-mark">▧</span></span></div>`;
+      return `<div class="${imageStampClass} is-pending-source" ${previewAttributes} aria-hidden="true"><span class="letter-stamp-fallback"><span class="letter-stamp-fallback-mark">▧</span></span></div>`;
     }
-    return `<div class="letter-stamp" aria-hidden="true">${icon}</div>`;
+    return `<div class="${stampClass}" aria-hidden="true">${icon}</div>`;
 }
 
 export function letterCard(view, item, compact = false, state = {}) {
@@ -77,7 +82,7 @@ export function letterCard(view, item, compact = false, state = {}) {
     } else if (item.status === 'draft') {
       actions = isLocalDraft
         ? `<button type="button" class="btn btn-soft btn-small" data-action="edit-local-draft" data-local-draft-key="${escapeHtml(item.localDraftKey || '')}">Seguir escribiendo</button><button type="button" class="btn btn-danger btn-small" data-action="discard-local-draft" data-local-draft-key="${escapeHtml(item.localDraftKey || '')}" data-letter-id="${escapeHtml(item.letterId || '')}">Descartar</button><span class="status-pill pending-invitation">Guardado en este dispositivo · sincronizando</span>`
-        : `<button type="button" class="btn btn-soft btn-small" data-action="edit-draft" data-letter-id="${escapeHtml(item.id)}" ${pending ? 'disabled aria-busy="true"' : ''}>Seguir escribiendo</button><button type="button" class="btn btn-danger btn-small" data-action="trash-letter" data-letter-id="${escapeHtml(item.id)}" data-letter-status="${escapeHtml(item.status)}" ${pending ? 'disabled aria-busy="true"' : ''}>Descartar</button>`;
+        : `<button type="button" class="btn btn-soft btn-small" data-action="edit-draft" data-letter-id="${escapeHtml(item.id)}" ${pending ? 'disabled aria-busy="true"' : ''}>Seguir escribiendo</button><button type="button" class="btn btn-danger btn-small" data-action="trash-letter" data-letter-id="${escapeHtml(item.id)}" data-letter-ids="${escapeHtml(JSON.stringify(item.duplicateLetterIds || [item.id]))}" data-letter-status="${escapeHtml(item.status)}" ${pending ? 'disabled aria-busy="true"' : ''}>Descartar</button>${Number(item.duplicateDraftCount || 1) > 1 ? `<span class="status-pill duplicate-draft-count">${Number(item.duplicateDraftCount)} copias idénticas</span>` : ''}`;
     } else {
       actions = `${item.sender_id === state.user?.id && item.status === 'sent' ? `<button type="button" class="btn btn-soft btn-small" data-action="edit-sent-letter" data-letter-id="${escapeHtml(item.id)}">Editar</button>` : ''}<button type="button" class="btn btn-soft btn-small" data-action="toggle-favorite" data-favorite="${Boolean(item.isFavorite)}" data-letter-id="${escapeHtml(item.id)}" ${pending ? 'disabled aria-busy="true"' : ''}>${item.isFavorite ? '♥ Favorita' : '♡ Favorito'}</button><button type="button" class="btn btn-soft btn-small" data-action="toggle-archive" data-archived="${Boolean(item.isArchived)}" data-letter-id="${escapeHtml(item.id)}" ${pending ? 'disabled aria-busy="true"' : ''}>${item.isArchived ? '↶ Desarchivar' : '⌑ Archivar'}</button><button type="button" class="btn btn-danger btn-small" data-action="trash-letter" data-letter-id="${escapeHtml(item.id)}" data-letter-status="${escapeHtml(item.status)}" ${pending ? 'disabled aria-busy="true"' : ''}>Descartar</button>`;
     }
@@ -100,14 +105,19 @@ export function renderListResults(view, state) {
     const query = String(state.search || '').trim().toLocaleLowerCase();
     if (state.route === 'drafts' && state.localDraftPreview) {
       const preview = state.localDraftPreview;
-      const exists = items.some(item => String(item.id) === String(preview.letterId || preview.id));
+      const previewId = String(preview.letterId || preview.id || '');
+      const exists = items.some(item => String(item.id) === previewId
+        || (Array.isArray(item.duplicateLetterIds) && item.duplicateLetterIds.includes(previewId)));
       const previewText = `${preview.title || ''} ${plainTextFromHtml(preview.body || '')}`.toLocaleLowerCase();
       if (!exists && (!query || previewText.includes(query))) items.unshift(preview);
     }
     if (state.route === 'drafts') {
       const localReplyDrafts = [...(state.localReplyDrafts || [])].sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
       for (const reply of localReplyDrafts) {
-        const exists = items.some(item => String(item.id) === String(reply.id) || String(item.localDraftKey || '') === String(reply.localDraftKey || ''));
+        const replyId = String(reply.letterId || reply.id || '');
+        const exists = items.some(item => String(item.id) === replyId
+          || (Array.isArray(item.duplicateLetterIds) && item.duplicateLetterIds.includes(replyId))
+          || (reply.localDraftKey && String(item.localDraftKey || '') === String(reply.localDraftKey)));
         const previewText = `${reply.title || ''} ${plainTextFromHtml(reply.body || '')}`.toLocaleLowerCase();
         if (!exists && (!query || previewText.includes(query))) items.unshift(reply);
       }
@@ -225,7 +235,7 @@ export function renderLetterContent(view, state) {
 
 export function renderNotifications(view, state) {
     const items = state.notifications || [];
-    const markup = items.length ? `<div class="notification-list">${items.map(item => `<article class="notification-item ${item.read_at ? '' : 'unread'}"><div class="letter-stamp">${item.notification_type?.includes('reply') ? '↩' : '✉'}</div><div style="flex:1;min-width:0"><p>${escapeHtml(item.message || 'Tienes una novedad en tu correspondencia.')}</p><small>${escapeHtml(formatDate(item.created_at))}</small></div>${item.read_at ? '' : `<button class="btn btn-ghost" data-action="read-notification" data-notification-id="${escapeHtml(item.id)}">Marcar leída</button>`}</article>`).join('')}</div>` : view.emptyState('♧', 'Todo está en calma', 'Cuando llegue una carta o una respuesta, aparecerá aquí.');
+    const markup = items.length ? `<div class="notification-list">${items.map(item => `<article class="notification-item ${item.read_at ? '' : 'unread'}">${renderLetterStamp(item, item.notification_type?.includes('reply') ? '↩' : '✉', 'notification-type-icon')}<div class="notification-content"><p>${escapeHtml(item.message || 'Tienes una novedad en tu correspondencia.')}</p><small>${escapeHtml(formatDate(item.created_at, { time: true }))}</small></div>${item.read_at ? '' : `<button class="btn btn-ghost" data-action="read-notification" data-notification-id="${escapeHtml(item.id)}">Marcar leída</button>`}</article>`).join('')}</div>` : view.emptyState('♧', 'Todo está en calma', 'Cuando llegue una carta o una respuesta, aparecerá aquí.');
     const pagination = view.renderPagination(state.notificationPagination, 'load-more-notifications', 'notificaciones');
     return `<div class="page-heading"><div><span class="eyebrow">Avisos del buzón</span><h2>Notificaciones</h2><p>Solo las novedades de tu correspondencia.</p></div></div>${markup}${pagination}`;
 }

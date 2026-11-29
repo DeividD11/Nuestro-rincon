@@ -116,3 +116,14 @@ Los avisos de acciones tienen un único nodo accesible: anuncian el estado de pr
 ## Accesibilidad y preferencias v48
 
 Se retiró el enlace «Saltar al contenido principal» por solicitud de producto. Se conservan el foco programático del encabezado de página, la navegación principal nombrada, el indicador `aria-current` y la gestión de foco del menú móvil. El selector de tema es una vista previa: el cambio solo queda persistido al enviar el formulario de preferencias; al abandonar Configuración antes de guardar, se restablece la última preferencia confirmada.
+
+## Tema claro y miniaturas de notificación v55 (29 de noviembre de 2026)
+
+El tema claro utiliza superficies cálidas escalonadas (fondo, superficie, superficie suave y superficie tintada) sin blanco puro en paneles, campos, tarjetas ni diálogos. Conserva los mismos radios, grosores de borde y estructura de componentes del tema oscuro. Se verifican 24 combinaciones de contraste para textos, botones y foco visible con `node tools/contrast-audit.mjs`.
+
+Los iconos de notificación que representan cartas con imagen reutilizan el mismo `letter-stamp.has-image`, la misma firma privada y el mismo ciclo de vida basado en viewport que los sellos de las listas. El ID de carta procede de `letter_id`; el ID de notificación no se usa para validar rutas de almacenamiento. Se valida también la identidad del remitente antes de solicitar la imagen privada. El fallback iconográfico permanece disponible cuando una carta no tiene imagen o la ruta no pertenece a su remitente.
+
+
+## Control Imagen del editor v57
+
+El botón conserva una cuadrícula interna de 18 px para el icono y una columna flexible para el texto «Imagen». El texto no se oculta en móvil: la herramienta mantiene un ancho táctil propio y puede pasar a otra fila cuando la barra no dispone de espacio. El contenedor recorta cualquier desbordamiento accidental y el SVG no puede encogerse ni ocupar el espacio de la etiqueta. Validar en móvil estrecho, móvil ancho, tablet y escritorio; la auditoría CSS automatizada comprueba ambas columnas y las reglas del breakpoint de 440 px.

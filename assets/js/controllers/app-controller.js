@@ -23,6 +23,10 @@ export class AppController {
     this.navigationHistory = [];
     this.autosaveTimer = null;
     this.localPersistTimer = null;
+    this.lastDraftSyncStartedAt = 0;
+    this.draftSyncNotBefore = 0;
+    this.pendingDraftSyncRetryKeys = new Set();
+    this.draftSyncRetryTimer = null;
     this.draftSyncQueue = new DraftSyncQueue();
     this.draftIdentity = new Map();
     // Un borrador descartado no debe resucitar por una sincronización pendiente.

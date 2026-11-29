@@ -43,8 +43,12 @@ function parsePushEndpoint(value: unknown): string {
 
 function actionRateGroup(action: string): 'letter_list' | 'read' | 'write' | 'security' {
   if (action === 'list') return 'letter_list';
-  if (['dashboard', 'get', 'notifications', 'notification:read', 'settings:get', 'push:config', 'sessions'].includes(action)) return 'read';
-  if (['purge', 'media:cleanup-pending', 'session:revoke', 'sessions:revoke-others', 'media:prepare-upload', 'media:sign-letter-image', 'media:sign-letter-thumbnail', 'push:subscribe', 'push:unsubscribe', 'profile:avatar:set', 'profile:avatar:remove'].includes(action)) return 'security';
+  // Las miniaturas e imágenes solo leen metadatos del mensaje y generan una
+  // URL firmada tras validar sesión, propietario y pertenencia al hilo. No
+  // escriben datos; deben compartir el límite de lectura para que una lista
+  // extensa de cartas o notificaciones no agote el cupo de operaciones críticas.
+  if (['dashboard', 'get', 'notifications', 'notification:read', 'settings:get', 'push:config', 'sessions', 'media:sign-letter-image', 'media:sign-letter-thumbnail'].includes(action)) return 'read';
+  if (['purge', 'purge:bulk', 'draft:trash:bulk', 'media:cleanup-pending', 'session:revoke', 'sessions:revoke-others', 'media:prepare-upload', 'push:subscribe', 'push:unsubscribe', 'profile:avatar:set', 'profile:avatar:remove'].includes(action)) return 'security';
   return 'write';
 }
 
@@ -687,9 +691,74 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
       }
       return rpc('move_letter_to_trash', { p_user_id: userId, p_letter_id: letter.id });
     }
+    case 'draft:trash:bulk': {
+      const rawIds = body.letterIds;
+      if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > 100) throw new Error('INVALID_INPUT');
+      const ids = [...new Set(rawIds.map(value => String(value || '')))];
+      if (ids.some(id => !/^[0-9a-f-]{36}$/i.test(id))) throw new Error('INVALID_INPUT');
+      const items: Array<{ letterId: string; status: string; code?: string }> = [];
+      for (const letterId of ids) {
+        try {
+          const letter = await checkedLetter(letterId, userId);
+          // Esta operación por lote solo mueve borradores creados por la cuenta
+          // actual; no altera cartas enviadas ni la copia del destinatario.
+          if (letter.status !== 'draft' || String(letter.sender_id) !== userId) throw new Error('LETTER_NOT_FOUND');
+          const result = await rpc<Record<string, unknown>>('move_letter_to_trash', {
+            p_user_id: userId, p_letter_id: letter.id
+          });
+          items.push({ letterId, status: String(result?.status || 'failed') });
+        } catch (error) {
+          const rawCode = error instanceof Error ? error.message.split(':')[0] : 'BULK_ITEM_FAILED';
+          const code = /^[A-Z0-9_-]{1,80}$/i.test(rawCode) ? rawCode : 'BULK_ITEM_FAILED';
+          items.push({ letterId, status: 'failed', code });
+        }
+      }
+      return { items, processed: items.length, failed: items.filter(item => !['trashed', 'already_trashed'].includes(item.status)).length };
+    }
     case 'restore': {
       const letter = await checkedLetter(String(body.letterId || ''), userId);
       return rpc('restore_letter_from_trash', { p_user_id: userId, p_letter_id: letter.id });
+    }
+    case 'purge:bulk': {
+      const rawIds = body.letterIds;
+      if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > 100) throw new Error('INVALID_INPUT');
+      const ids = [...new Set(rawIds.map(value => String(value || '')))];
+      if (ids.some(id => !/^[0-9a-f-]{36}$/i.test(id))) throw new Error('INVALID_INPUT');
+      const items: Array<{ letterId: string; status: string; code?: string; confirmedAt?: string | null }> = [];
+      let hasPurged = false;
+      for (const letterId of ids) {
+        try {
+          const letter = await checkedLetter(letterId, userId);
+          const result = await rpc<Record<string, unknown>>('confirm_letter_permanent_deletion', {
+            p_user_id: userId, p_letter_id: letter.id
+          });
+          const status = String(result?.status || 'failed');
+          if (status === 'purged' || status === 'already_purged') hasPurged = true;
+          items.push({
+            letterId, status,
+            confirmedAt: status === 'pending_other_participant' || status === 'already_confirmed_waiting' ? nowIso() : null
+          });
+        } catch (error) {
+          const rawCode = error instanceof Error ? error.message.split(':')[0] : 'BULK_ITEM_FAILED';
+          const code = /^[A-Z0-9_-]{1,80}$/i.test(rawCode) ? rawCode : 'BULK_ITEM_FAILED';
+          items.push({ letterId, status: 'failed', code });
+        }
+      }
+      let mediaCleanup: { processed: number; deleted: number; retries: number; pending?: boolean } = { processed: 0, deleted: 0, retries: 0 };
+      if (hasPurged) {
+        try { mediaCleanup = await processPendingPrivateMediaCleanup(20); }
+        catch (error) {
+          console.error('bulk media cleanup deferred', errorStatus(error).code);
+          mediaCleanup = { processed: 0, deleted: 0, retries: 0, pending: true };
+        }
+      }
+      return {
+        items, processed: items.length,
+        deleted: items.filter(item => ['purged', 'already_purged'].includes(item.status)).length,
+        waiting: items.filter(item => ['pending_other_participant', 'already_confirmed_waiting'].includes(item.status)).length,
+        failed: items.filter(item => !['purged', 'already_purged', 'pending_other_participant', 'already_confirmed_waiting'].includes(item.status)).length,
+        mediaCleanup
+      };
     }
     case 'purge': {
       const letter = await checkedLetter(String(body.letterId || ''), userId);
@@ -720,16 +789,29 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
       const items = page.items;
       const [names, letters] = await Promise.all([
         getNames(items.map(item => String(item.actor_user_id || ''))),
-        items.length ? selectRows<Record<string,unknown>>('letters', { select: 'id,title', id: `in.(${items.map(item => String(item.letter_id)).join(',')})` }) : Promise.resolve([])
+        items.length ? selectRows<Record<string,unknown>>('letters', {
+          select: 'id,title,body,sender_id,reply_to_letter_id',
+          id: `in.(${items.map(item => String(item.letter_id)).join(',')})`
+        }) : Promise.resolve([])
       ]);
-      const titleMap = new Map(letters.map(row => [String(row.id), String(row.title || 'una carta')]));
+      const letterMap = new Map(letters.map(row => [String(row.id), row]));
       return {
         items: items.map(item => {
           const actor = names.get(String(item.actor_user_id)) || 'Alguien';
           const verb = item.notification_type === 'letter_reply_received'
             ? 'respondió a tu carta'
             : item.notification_type === 'letter_read' ? 'leyó tu carta' : 'te escribió una carta';
-          return { ...item, message: `${actor} ${verb}: “${titleMap.get(String(item.letter_id)) || 'una carta'}”` };
+          const letter = letterMap.get(String(item.letter_id));
+          const path = letter ? letterImagePaths(sanitizeRichHtml(String(letter.body || '')))[0] || '' : '';
+          const match = path.match(LETTER_MEDIA_PATH);
+          const validImagePath = Boolean(match && (match[1] === String(letter?.id) || match[1] === String(letter?.reply_to_letter_id || ''))
+            && match[2] === String(letter?.sender_id));
+          return {
+            ...item,
+            ...(letter ? { reply_to_letter_id: letter.reply_to_letter_id || null, sender_id: letter.sender_id } : {}),
+            firstImagePath: validImagePath ? path : null,
+            message: `${actor} ${verb}: “${String(letter?.title || 'una carta')}”`
+          };
         }),
         limit: page.limit, hasMore: page.hasMore, nextCursor: page.nextCursor,
         loaded: items.length

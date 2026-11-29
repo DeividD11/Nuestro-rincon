@@ -12,8 +12,10 @@ export class LetterRepository {
   setFavorite(letterId, favorite) { return this.api.letters('favorite', { letterId, favorite }); }
   setArchive(letterId, archived) { return this.api.letters('archive', { letterId, archived }); }
   moveToTrash(letterId) { return this.api.letters('trash', { letterId }); }
+  trashDrafts(letterIds) { return this.api.letters('draft:trash:bulk', { letterIds }); }
   restore(letterId) { return this.api.letters('restore', { letterId }); }
   purge(letterId) { return this.api.letters('purge', { letterId }); }
+  purgeMany(letterIds) { return this.api.letters('purge:bulk', { letterIds }); }
   notifications(cursor = null, limit = 30) { return this.api.letters('notifications', { cursor, limit }); }
   markNotificationRead(notificationId) { return this.api.letters('notification:read', { notificationId }); }
   settings() { return this.api.letters('settings:get'); }

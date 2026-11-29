@@ -5,7 +5,8 @@ export async function handleClick(event) {
 const routeTarget = event.target.closest('[data-route]');
 if (routeTarget) {
   event.preventDefault();
-  await this.openRoute(routeTarget.dataset.route, true, { focus: true });
+  const route = routeTarget.dataset.route;
+  await this.openRoute(route, true, { focus: true, ...(route === 'write' ? { newComposition: true } : {}) });
   return;
 }
 const actionTarget = event.target.closest('[data-action]');
@@ -244,6 +245,21 @@ try {
       const selectedItem = this.state.selectedLetter?.letter?.id === letterId ? this.state.selectedLetter.letter : null;
       const source = currentItem || selectedItem || this.state.selectedLetter?.thread?.find(item => String(item.id) === String(letterId));
       const isDraft = actionTarget.dataset.letterStatus === 'draft' || source?.status === 'draft';
+      let groupedDraftIds = [];
+      if (isDraft && actionTarget.dataset.letterIds) {
+        try { groupedDraftIds = [...new Set(JSON.parse(actionTarget.dataset.letterIds).map(value => String(value)))]; }
+        catch { groupedDraftIds = []; }
+      }
+      if (isDraft && groupedDraftIds.length > 1) {
+        const approved = await showConfirmDialog({
+          tone: 'warning', title: 'Descartar copias idénticas',
+          message: `Se moverán ${groupedDraftIds.length} copias del mismo borrador a Papelera.`,
+          detail: 'El contenido seguirá recuperable desde Papelera hasta que decidas eliminarlo definitivamente.',
+          confirmLabel: 'Descartar copias', cancelLabel: 'Conservar borradores'
+        });
+        if (approved) await this.discardDuplicateDrafts(groupedDraftIds);
+        break;
+      }
       const withdrawToDraft = !isDraft && source?.status === 'sent'
         && String(source.sender_id) === String(this.session?.user?.id) && !source.isInTrash;
       // El autor retira su propia creación y la recupera como borrador; para

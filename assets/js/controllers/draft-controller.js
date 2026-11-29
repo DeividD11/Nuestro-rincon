@@ -1,9 +1,11 @@
-import { putLocalDraft, deleteLocalDraft, deleteLocalDraftStrict, getLocalDraftsForUser } from '../services/local-drafts.js';
+import { putLocalDraft, getLocalDraft, deleteLocalDraft, deleteLocalDraftStrict, getLocalDraftsForUser } from '../services/local-drafts.js';
 import { plainTextFromHtml, sanitizeRichHtml, showToast, beginActionToast } from '../utils/dom.js';
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { uploadPrivateMedia } from '../services/private-media-upload.js';
 import { syncDraftSnapshot } from '../services/draft-sync-service.js';
 import { hasDraftBody, clearEmptyNewDraft, emergencyDraftStorageKey, persistEmergencyDraft, readEmergencyDraft, restoreEmergencyDraft, hydrateEditorFromLocal, flushDraftOnExit, persistLocalDraft } from '../services/draft-persistence-service.js';
+
+const DRAFT_SYNC_MIN_SPACING_MS = 8000;
 
 export class DraftController {
     hasDraftBody(body) { return hasDraftBody(this, body); }
@@ -83,7 +85,10 @@ export class DraftController {
         // IndexedDB conserva una instantánea por pulsación; la escritura remota
         // sí se agrupa para no abrir una petición por cada tecla.
         this.persistLocalDraft().catch(() => {});
-        this.autosaveTimer = window.setTimeout(() => this.saveDraft(true).catch(() => {}), 1000);
+        this.autosaveTimer = window.setTimeout(() => {
+          this.autosaveTimer = null;
+          this.saveDraft(true, { autosave: true }).catch(() => {});
+        }, 3200);
       }
     }
 
@@ -92,7 +97,7 @@ export class DraftController {
       if (!listRoutes.has(route) || this.state.route !== route || requestId !== this.searchRequestId) return;
       const result = await this.repository.list(route, query, null, 40);
       if (requestId !== this.searchRequestId || this.state.route !== route || this.state.search !== query) return;
-      this.state.letters = this.uniqueLetters(result?.items || []);
+      this.state.letters = this.uniqueLetters(result?.items || [], route);
       if (route === 'drafts' && this.state.localDraftPreview?.letterId
         && this.state.letters.some(item => String(item.id) === String(this.state.localDraftPreview.letterId))) {
         this.state.localDraftPreview = null;
@@ -310,7 +315,7 @@ export class DraftController {
       }
   
       try {
-        const result = await this.enqueueDraftSync({ ...snapshot, title }, storageKey, options);
+        const result = await this.enqueueDraftSync({ ...snapshot, title }, storageKey, { ...options, manual: options.manual === true || !silent });
         if (result?.status === 'discarded') {
           this.updateSaveStatus('Este borrador está en la papelera. Recupéralo antes de seguir editándolo.');
           feedback?.info('El borrador está en la papelera y no se pudo guardar.');
@@ -320,6 +325,28 @@ export class DraftController {
         } else if (result?.status === 'conflict') {
           this.updateSaveStatus('Hay cambios nuevos en el servidor; conserva esta copia local antes de continuar.');
           feedback?.error('Hay un conflicto de edición. Tu copia local permanece intacta.');
+        } else if (result?.status === 'local' && (result.rateLimited || result.deferred)) {
+          const currentMatches = Boolean(this.state.editor && (
+            (editor.creationRequestId && this.state.editor.creationRequestId === editor.creationRequestId) ||
+            (editor.letterId && this.state.editor.letterId === editor.letterId) ||
+            (!editor.creationRequestId && !editor.letterId && this.localDraftKey === storageKey)
+          ));
+          const latest = currentMatches
+            ? { ...this.state.editor, ...this.readEditorFromDom(), saving: false, saved: true, localOnly: true, pendingSync: true }
+            : { ...snapshot, saving: false, saved: true, localOnly: true, pendingSync: true };
+          if (currentMatches) this.state.editor = latest;
+          await putLocalDraft({ key: storageKey, ...latest });
+          if (currentMatches) {
+            this.persistEmergencyDraft(latest);
+            if (this.state.route === 'write') this.updateSaveStatus(result.rateLimited ? 'Copia local segura · sincronización programada' : 'Copia local segura · sincronización pendiente');
+          }
+          if (!silent && result.rateLimited) {
+            const seconds = Math.max(1, Math.ceil(Number(result.retryAfterSeconds) || 5));
+            feedback?.info(`El servidor está limitando temporalmente los guardados. La copia local sigue segura y se reintentará en ${seconds} s.`);
+          } else if (!silent) {
+            feedback?.info('La copia quedó guardada en este dispositivo. La sincronización se realizará en breve.');
+          }
+          return { ...result, status: 'local', pendingSync: true };
         }
         return result;
       } catch (error) {
@@ -349,15 +376,97 @@ export class DraftController {
     }
 
     enqueueDraftSync(snapshot, storageKey, options = {}) {
+      const userId = String(this.session?.user?.id || '');
+      if (!userId || typeof storageKey !== 'string' || !storageKey.startsWith(`${userId}:`)) return Promise.resolve({ status: 'discarded' });
       if (this.discardedLocalDraftKeys?.has(storageKey)) return Promise.resolve({ status: 'discarded' });
       const letterId = snapshot?.letterId;
       if (letterId && this.discardedDraftIds.has(letterId)) {
         return this.clearLocalDraftForLetter(letterId, storageKey).then(() => ({ status: 'discarded' }));
       }
       const queueKey = this.draftSyncQueueKey();
-      return this.draftSyncQueue.enqueue(queueKey, () => this.discardedLocalDraftKeys?.has(storageKey)
-        ? Promise.resolve({ status: 'discarded' })
-        : this.syncDraftSnapshot(snapshot, storageKey, options));
+      return this.draftSyncQueue.enqueue(queueKey, async () => {
+        if (this.discardedLocalDraftKeys?.has(storageKey)) return { status: 'discarded' };
+        const now = Date.now();
+        const cooldownRemaining = Math.max(0, Number(this.draftSyncNotBefore || 0) - now);
+        if (cooldownRemaining > 0) {
+          const retryAfterSeconds = Math.max(1, Math.ceil(cooldownRemaining / 1000));
+          this.pendingDraftSyncRetryKeys ||= new Set();
+          this.pendingDraftSyncRetryKeys.add(storageKey);
+          this.armDraftSyncRetryTimer();
+          return { status: 'local', rateLimited: true, retryAfterSeconds };
+        }
+        const spacingRemaining = Math.max(0, DRAFT_SYNC_MIN_SPACING_MS - (now - Number(this.lastDraftSyncStartedAt || 0)));
+        if (spacingRemaining > 0 && options.manual !== true) {
+          this.scheduleDraftSyncRetry(storageKey, Math.ceil(spacingRemaining / 1000));
+          return { status: 'local', deferred: true, retryAfterSeconds: Math.max(1, Math.ceil(spacingRemaining / 1000)) };
+        }
+        this.lastDraftSyncStartedAt = now;
+        try {
+          return await this.syncDraftSnapshot(snapshot, storageKey, options);
+        } catch (error) {
+          if (error?.status === 429 || error?.code === 'RATE_LIMITED') {
+            const retryAfterSeconds = Math.min(3600, Math.max(1, Number(error.retryAfterSeconds) || 30));
+            this.scheduleDraftSyncRetry(storageKey, retryAfterSeconds);
+            return { status: 'local', rateLimited: true, retryAfterSeconds };
+          }
+          throw error;
+        }
+      });
+    }
+
+    scheduleDraftSyncRetry(storageKey, retryAfterSeconds = 5) {
+      const userId = String(this.session?.user?.id || '');
+      if (!userId || typeof storageKey !== 'string' || !storageKey.startsWith(`${userId}:`)) return;
+      this.pendingDraftSyncRetryKeys ||= new Set();
+      this.pendingDraftSyncRetryKeys.add(storageKey);
+      const seconds = Math.min(3600, Math.max(1, Number(retryAfterSeconds) || 5));
+      const candidate = Date.now() + seconds * 1000 + 350;
+      this.draftSyncNotBefore = Math.max(Number(this.draftSyncNotBefore || 0), candidate);
+      this.armDraftSyncRetryTimer();
+    }
+
+    armDraftSyncRetryTimer() {
+      if (!this.pendingDraftSyncRetryKeys?.size || !navigator.onLine || !this.session?.user?.id) return;
+      window.clearTimeout(this.draftSyncRetryTimer);
+      const delay = Math.max(250, Number(this.draftSyncNotBefore || 0) - Date.now());
+      this.draftSyncRetryTimer = window.setTimeout(() => {
+        this.draftSyncRetryTimer = null;
+        this.retryQueuedDraftSync().catch(() => {});
+      }, delay);
+    }
+
+    async retryQueuedDraftSync() {
+      if (!this.pendingDraftSyncRetryKeys?.size || !navigator.onLine || !this.session?.user?.id) return;
+      const now = Date.now();
+      if (now < Number(this.draftSyncNotBefore || 0)) {
+        this.armDraftSyncRetryTimer();
+        return;
+      }
+      const storageKey = this.pendingDraftSyncRetryKeys.values().next().value;
+      if (!storageKey) return;
+      this.pendingDraftSyncRetryKeys.delete(storageKey);
+      const activePrefix = `${this.session.user.id}:`;
+      if (!String(storageKey).startsWith(activePrefix)) {
+        for (const key of [...this.pendingDraftSyncRetryKeys]) {
+          if (!String(key).startsWith(activePrefix)) this.pendingDraftSyncRetryKeys.delete(key);
+        }
+        if (this.pendingDraftSyncRetryKeys.size) this.scheduleDraftSyncRetry(this.pendingDraftSyncRetryKeys.values().next().value, 1);
+        return;
+      }
+      const local = await getLocalDraft(storageKey);
+      if (local && !this.discardedLocalDraftKeys?.has(storageKey)
+        && !local.parentLetterId && (local.letterId || this.hasDraftBody(local.body))) {
+        try {
+          await this.enqueueDraftSync(local, storageKey, { retry: true });
+        } catch (error) {
+          if (error?.status === 401) this.forceLogout();
+          else this.scheduleDraftSyncRetry(storageKey, 20);
+        }
+      }
+      if (this.pendingDraftSyncRetryKeys.size) {
+        const spacingRemaining = Math.max(1, DRAFT_SYNC_MIN_SPACING_MS - (Date.now() - Number(this.lastDraftSyncStartedAt || 0)));
+        this.scheduleDraftSyncRetry(this.pendingDraftSyncRetryKeys.values().next().value, Math.ceil(spacingRemaining / 1000));
+      }
     }
 
     async clearLocalDraftForLetter(letterId, storageKey = null) {
@@ -365,6 +474,12 @@ export class DraftController {
       const keys = new Set([canonicalKey, storageKey].filter(Boolean));
       for (const [source, target] of this.draftIdentity.entries()) {
         if (source === canonicalKey || target === canonicalKey || source === storageKey || target === storageKey) keys.add(source);
+      }
+      for (const key of keys) this.pendingDraftSyncRetryKeys?.delete(key);
+      if (!this.pendingDraftSyncRetryKeys?.size) {
+        window.clearTimeout(this.draftSyncRetryTimer);
+        this.draftSyncRetryTimer = null;
+        this.draftSyncNotBefore = 0;
       }
       await Promise.all([...keys].map(key => deleteLocalDraft(key)));
       for (const [source, target] of this.draftIdentity.entries()) {
@@ -410,6 +525,8 @@ export class DraftController {
           const result = await this.discardLetter(remoteId, true);
           remoteDiscardConfirmed = true;
           await deleteLocalDraftStrict(key);
+          this.pendingDraftSyncRetryKeys?.delete(key);
+          if (!this.pendingDraftSyncRetryKeys?.size) { window.clearTimeout(this.draftSyncRetryTimer); this.draftSyncRetryTimer = null; this.draftSyncNotBefore = 0; }
           const emergency = this.readEmergencyDraft();
           if (emergency?.key === key) {
             try { localStorage.removeItem(this.emergencyDraftStorageKey()); } catch { /* La copia principal ya se retiró. */ }
@@ -436,6 +553,8 @@ export class DraftController {
       try {
         await this.draftSyncQueue.enqueue(this.draftSyncQueueKey(), () => Promise.resolve());
         await deleteLocalDraftStrict(key);
+        this.pendingDraftSyncRetryKeys?.delete(key);
+        if (!this.pendingDraftSyncRetryKeys?.size) { window.clearTimeout(this.draftSyncRetryTimer); this.draftSyncRetryTimer = null; this.draftSyncNotBefore = 0; }
         const emergency = this.readEmergencyDraft();
         if (emergency?.key === key) {
           try { localStorage.removeItem(this.emergencyDraftStorageKey()); } catch { /* La copia principal ya se retiró. */ }
@@ -515,24 +634,31 @@ export class DraftController {
         }
         if (toProcess.length) this.renderCurrentRoute();
 
-        for (let index = 0; index < toProcess.length; index++) {
-          const item = toProcess[index];
-          const id = String(item.id);
-          feedback.update(`Procesando elemento ${index + 1} de ${toProcess.length}…`);
+        const ids = toProcess.map(item => String(item.id));
+        const batches = [];
+        for (let index = 0; index < ids.length; index += 100) batches.push(ids.slice(index, index + 100));
+        for (const batch of batches) {
+          feedback.update(`Eliminando un lote de ${batch.length} elementos…`);
           try {
-            const result = await this.repository.purge(id);
-            if (['purged', 'already_purged'].includes(String(result?.status))) {
-              completedIds.add(id);
-              this.state.letters = (this.state.letters || []).filter(row => String(row.id) !== id);
-            } else if (['pending_other_participant', 'already_confirmed_waiting'].includes(String(result?.status))) {
-              pendingIds.add(id);
-              this.patchLetterState?.(id, { purgeConfirmedAt: new Date().toISOString() });
-            } else {
-              failedIds.add(id);
+            const response = await this.repository.purgeMany(batch);
+            const outcomes = Array.isArray(response?.items) ? response.items : [];
+            const outcomeById = new Map(outcomes.map(item => [String(item.letterId || ''), item]));
+            for (const id of batch) {
+              const result = outcomeById.get(id);
+              if (['purged', 'already_purged'].includes(String(result?.status))) {
+                completedIds.add(id);
+                this.state.letters = (this.state.letters || []).filter(row => String(row.id) !== id);
+              } else if (['pending_other_participant', 'already_confirmed_waiting'].includes(String(result?.status))) {
+                pendingIds.add(id);
+                this.patchLetterState?.(id, { purgeConfirmedAt: result?.confirmedAt || new Date().toISOString() });
+              } else {
+                failedIds.add(id);
+                if (result?.code) console.error('No se pudo confirmar la purga de un elemento de Papelera', result.code);
+              }
             }
           } catch (error) {
-            failedIds.add(id);
-            console.error('No se pudo confirmar la purga de un elemento de Papelera', error?.code || error?.message || 'unknown');
+            for (const id of batch) failedIds.add(id);
+            console.error('No se pudo procesar un lote de Papelera', error?.code || error?.message || 'unknown');
           }
         }
 
@@ -561,6 +687,59 @@ export class DraftController {
         this._bulkPurgingTrash = false;
         this.state.trashBulkActionPending = false;
         if (this.state.route === 'trash') this.renderCurrentRoute();
+      }
+    }
+
+    async discardDuplicateDrafts(letterIds = []) {
+      const ids = [...new Set((Array.isArray(letterIds) ? letterIds : []).map(value => String(value || '')))]
+        .filter(id => /^[0-9a-f-]{36}$/i.test(id));
+      if (!ids.length) throw new Error('No se identificaron las copias del borrador.');
+      if (ids.length > 100) throw new Error('El grupo contiene demasiadas copias para una sola operación.');
+      if (!navigator.onLine) throw new Error('Conéctate a internet para descartar las copias remotas de forma segura.');
+      if ([...(this.pendingLetterActions || [])].some(id => !ids.includes(String(id)))) throw new Error('Hay otra operación de correspondencia en curso.');
+
+      const feedback = beginActionToast(`Descartando ${ids.length} copias idénticas…`);
+      const before = this.snapshotLetterState();
+      for (const id of ids) {
+        this.discardedDraftIds.add(id);
+        this.pendingLetterActions?.add(id);
+      }
+      this.state.letters = (this.state.letters || []).filter(item => !ids.includes(String(item.id)));
+      this.state.dashboard = { ...this.state.dashboard, drafts: Math.max(0, Number(this.state.dashboard?.drafts || 0) - ids.length) };
+      this.renderCurrentRoute();
+      try {
+        const response = await this.repository.trashDrafts(ids);
+        const outcomes = Array.isArray(response?.items) ? response.items : [];
+        const outcomeById = new Map(outcomes.map(item => [String(item.letterId || ''), item]));
+        const moved = [];
+        const failed = [];
+        for (const id of ids) {
+          const outcome = outcomeById.get(id);
+          if (['trashed', 'already_trashed'].includes(String(outcome?.status))) moved.push(id);
+          else failed.push(id);
+        }
+        for (const id of moved) {
+          await this.clearLocalDraftForLetter(id, this.localDraftKeyFor(`letter:${id}`));
+        }
+        for (const id of failed) this.discardedDraftIds.delete(id);
+        this.state.dashboard = { ...this.state.dashboard, drafts: Math.max(0, Number(this.state.dashboard?.drafts || 0) - failed.length) };
+        this.invalidateRouteCache();
+        await this.openRoute('drafts', false, { focus: false, skipHistory: true, preserveSearch: true });
+        if (failed.length) {
+          feedback.error(`Se descartaron ${moved.length} copias. ${failed.length} no se pudieron mover y siguen en Borradores.`);
+          return { status: 'partial', moved: moved.length, failed: failed.length };
+        }
+        feedback.success(moved.length === 1 ? 'El borrador se movió a Papelera.' : `Las ${moved.length} copias idénticas se movieron a Papelera.`);
+        return { status: 'trashed', moved: moved.length, failed: 0 };
+      } catch (error) {
+        for (const id of ids) this.discardedDraftIds.delete(id);
+        this.restoreLetterState(before);
+        feedback.error(error.message || 'No se pudieron descartar las copias del borrador.');
+        error.actionFeedbackShown = true;
+        throw error;
+      } finally {
+        for (const id of ids) this.pendingLetterActions?.delete(id);
+        if (this.state.route === 'drafts') this.renderCurrentRoute();
       }
     }
 
@@ -659,6 +838,7 @@ export class DraftController {
 
     async syncPendingLocalDrafts() {
       if (readPendingRecovery() || !this.session?.user?.id || !navigator.onLine) return;
+      this.armDraftSyncRetryTimer?.();
       const drafts = await getLocalDraftsForUser(this.session.user.id);
       for (const draft of drafts) {
         if (!draft) continue;

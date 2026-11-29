@@ -64,6 +64,11 @@ export class SessionLifecycleController {
     this._themePointerOrigin = null;
     this.state.pushNotifications = { supported: null, configured: false, subscribed: false, permission: 'default', busy: false };
     this.state.editor = null;
+    window.clearTimeout(this.draftSyncRetryTimer);
+    this.draftSyncRetryTimer = null;
+    this.pendingDraftSyncRetryKeys?.clear();
+    this.draftSyncNotBefore = 0;
+    this.lastDraftSyncStartedAt = 0;
     this.state.search = '';
     this.localDraftKey = null;
     this.draftIdentity.clear();

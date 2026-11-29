@@ -191,9 +191,10 @@ test('la copia local se actualiza en cada pulsación y se hidrata sin bloquear l
 });
 
 
-test('la sincronización de un borrador no elimina la copia de emergencia de otra carta abierta', async () => {
-  const controller = await readControllerSource();
+test('la sincronización conserva la emergencia del editor distinto y limpia la emergencia antigua de una composición vacía', async () => {
   const draftSync = await read('../assets/js/services/draft-sync-service.js');
-  assert.match(draftSync, /emergencyLatest && !\(controller\.state\.editor && controller\.state\.route === 'write' && !currentMatches\)/);
-  assert.match(draftSync, /No borres la emergencia de una carta diferente que se esté editando/);
+  assert.match(draftSync, /const emergencyBelongsToOtherActiveEditor = Boolean\(activeEditor && !currentMatches/);
+  assert.match(draftSync, /activeEditor\.creationRequestId === emergencyLatest\.creationRequestId/);
+  assert.match(draftSync, /if \(!emergencyBelongsToOtherActiveEditor\)/);
+  assert.match(draftSync, /sameDraftEditor\(controller\.state\.editor, latestSnapshot, draft\.id\)/);
 });

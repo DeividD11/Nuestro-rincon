@@ -104,3 +104,26 @@ test('una renovación pendiente no puede resucitar una sesión cerrada', async t
   assert.equal(session.refreshToken, null);
   assert.equal(session.user, null);
 });
+
+
+test('ApiClient conserva el tiempo de espera Retry-After al informar límites de escritura', async t => {
+  const previousWindow = globalThis.window;
+  const previousFetch = globalThis.fetch;
+  globalThis.window = { setTimeout, clearTimeout };
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    ok: false, code: 'RATE_LIMITED', retryAfterSeconds: 9,
+    message: 'Demasiadas solicitudes.'
+  }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '14' } });
+  t.after(() => {
+    globalThis.window = previousWindow;
+    globalThis.fetch = previousFetch;
+  });
+
+  const client = new ApiClient({ accessToken: 'opaque-session-token' });
+  await assert.rejects(client.call(APP_CONFIG.lettersFunction, { action: 'draft:save' }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.code, 'RATE_LIMITED');
+    assert.equal(error.retryAfterSeconds, 14);
+    return true;
+  });
+});

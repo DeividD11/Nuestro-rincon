@@ -1,6 +1,21 @@
 import { getLocalDraft, putLocalDraft, deleteLocalDraft } from './local-drafts.js';
 import { ApiError } from './api-client.js';
 
+/** Solo considera activo el editor que conserva una identidad no vacía y coincidente.
+ * Dos composiciones nuevas tienen letterId=null; esa igualdad no las convierte
+ * en el mismo borrador cuando una sincronización anterior termina tarde. */
+export function sameDraftEditor(currentEditor, snapshot, remoteDraftId = '') {
+  if (!currentEditor || !snapshot) return false;
+  const currentLetterId = String(currentEditor.letterId || '');
+  const snapshotLetterId = String(snapshot.letterId || '');
+  const remoteId = String(remoteDraftId || '');
+  if (currentLetterId && snapshotLetterId && currentLetterId === snapshotLetterId) return true;
+  if (remoteId && currentLetterId && currentLetterId === remoteId) return true;
+  const currentCreationId = String(currentEditor.creationRequestId || '');
+  const snapshotCreationId = String(snapshot.creationRequestId || '');
+  return Boolean(currentCreationId && snapshotCreationId && currentCreationId === snapshotCreationId);
+}
+
 /** Sincronización remota serializada de borradores. El controlador se entrega
  * explícitamente como adaptador para reutilizar estado y operaciones de UI sin
  * volver a concentrar persistencia en DraftController. */
@@ -19,7 +34,20 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
     return { status: 'discarded' };
   }
   const local = await getLocalDraft(storageKey);
-  if (local && (new Date(local.savedAt || 0).getTime() >= new Date(snapshot.savedAt || 0).getTime())) snapshot = { ...snapshot, ...local };
+  if (local) {
+    const localIsNewer = new Date(local.savedAt || 0).getTime() >= new Date(snapshot.savedAt || 0).getTime();
+    if (localIsNewer) snapshot = { ...snapshot, ...local };
+    // La marca de tiempo decide qué contenido gana, pero nunca debe borrar la
+    // identidad remota ya creada. Un snapshot de la cola puede ser más nuevo
+    // y seguir llevando letterId=null; crear otra carta produciría duplicados.
+    if (!snapshot.letterId && local.letterId) snapshot.letterId = local.letterId;
+    if (local.letterId && local.creationRequestId) snapshot.creationRequestId = local.creationRequestId;
+    if (local.letterId && Number.isFinite(Number(local.revision))) snapshot.revision = Number(local.revision);
+  }
+  if (snapshot.letterId && controller.discardedDraftIds.has(snapshot.letterId)) {
+    await controller.clearLocalDraftForLetter(snapshot.letterId, storageKey);
+    return { status: 'discarded' };
+  }
   // También se valida después de fusionar IndexedDB: un snapshot local viejo
   // y vacío no puede crear un nuevo registro en el servidor.
   if (!snapshot.letterId && !controller.hasDraftBody(snapshot.body)) {
@@ -51,17 +79,12 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
     const emergencyLatest = controller.readEmergencyDraft(currentStorageKey);
     const freshest = [latestSnapshot, localLatest, emergencyLatest].filter(Boolean)
       .sort((a,b) => new Date(b.savedAt || 0).getTime() - new Date(a.savedAt || 0).getTime())[0] || latestSnapshot;
-    const currentMatches = controller.state.editor && (
-      controller.state.editor.creationRequestId === latestSnapshot.creationRequestId ||
-      controller.state.editor.letterId === latestSnapshot.letterId ||
-      controller.state.editor.letterId === draft.id
-    );
+    const currentMatches = sameDraftEditor(controller.state.editor, latestSnapshot, draft.id);
     const liveEditor = currentMatches && controller.state.route === 'write'
       ? { ...controller.state.editor, ...controller.readEditorFromDom() }
       : null;
     const liveIsNewer = Boolean(liveEditor && (
-      liveEditor.title !== freshest.title || liveEditor.body !== freshest.body ||
-      controller.editorInputVersion > Number(freshest.inputVersion || 0)
+      liveEditor.title !== freshest.title || liveEditor.body !== freshest.body
     ));
     const source = liveIsNewer ? { ...freshest, ...liveEditor, inputVersion: controller.editorInputVersion } : freshest;
     const persisted = {
@@ -92,9 +115,18 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
     if (liveIsNewer) {
       controller.persistEmergencyDraft(persisted);
       controller.enqueueDraftSync(persisted, targetKey).catch(() => {});
-    } else if (emergencyLatest && !(controller.state.editor && controller.state.route === 'write' && !currentMatches)) {
-      // No borres la emergencia de una carta diferente que se esté editando.
-      try { localStorage.removeItem(controller.emergencyDraftStorageKey()); } catch {}
+    } else if (emergencyLatest) {
+      const activeEditor = controller.state.route === 'write' ? controller.state.editor : null;
+      const emergencyBelongsToOtherActiveEditor = Boolean(activeEditor && !currentMatches && (
+        (emergencyLatest.creationRequestId && activeEditor.creationRequestId === emergencyLatest.creationRequestId) ||
+        (emergencyLatest.letterId && activeEditor.letterId === emergencyLatest.letterId)
+      ));
+      // Conserva solo la emergencia que pertenece a otro editor activo. Si el
+      // usuario ya inició una composición vacía, la emergencia antigua debe
+      // retirarse para que no se restaure en la próxima sesión.
+      if (!emergencyBelongsToOtherActiveEditor) {
+        try { localStorage.removeItem(controller.emergencyDraftStorageKey()); } catch {}
+      }
     }
     controller.invalidateRouteCache();
     const preview = controller.state.localDraftPreview;
@@ -115,7 +147,13 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
   };
   
   if (!snapshot.letterId) {
-    let creationRequestId = snapshot.creationRequestId || crypto.randomUUID();
+    // El ID idempotente debe sobrevivir incluso si la creación se confirma,
+    // pero una petición posterior de actualización recibe 429 o pierde la red.
+    // Guardarlo antes de llamar al servidor evita duplicar cartas en el reintento.
+    const creationRequestId = snapshot.creationRequestId || crypto.randomUUID();
+    snapshot = { ...snapshot, creationRequestId, pendingSync: true, localOnly: true };
+    controller.persistEmergencyDraft(snapshot);
+    await putLocalDraft({ key: storageKey, ...snapshot });
     let created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '' }, requestOptions);
     if (created?.status === 'discarded' && created?.draft?.id) {
       controller.discardedDraftIds.add(created.draft.id);

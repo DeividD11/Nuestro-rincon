@@ -60,6 +60,7 @@ export class NavigationController {
         if (shouldFocus && this.state.route === route) this.focusPageHeading();
       };
       const previousRoute = this.state.route;
+      const startNewComposition = route === 'write' && options?.newComposition === true;
       if (previousRoute && previousRoute !== route && !options?.skipHistory) this.rememberCurrentPage(previousRoute);
       if (previousRoute === 'settings' && route !== 'settings') this.discardThemePreview?.();
       // La búsqueda se restaura solo al regresar mediante la pila de navegación.
@@ -71,7 +72,8 @@ export class NavigationController {
   
       // La copia local ya se actualiza en cada pulsación. Al cambiar de sección,
       // no esperamos la red: persistimos la última instantánea y sincronizamos en segundo plano.
-      if (this.state.route === 'write' && route !== 'write' && this.state.editor) {
+      if (this.state.route === 'write' && this.state.editor
+        && (route !== 'write' || startNewComposition)) {
         window.clearTimeout(this.autosaveTimer);
         const snapshot = { ...this.state.editor, ...this.readEditorFromDom() };
         const storageKey = this.localDraftKey || this.localDraftKeyFor(snapshot.letterId ? `letter:${snapshot.letterId}` : 'new');
@@ -105,10 +107,22 @@ export class NavigationController {
               created_at: snapshot.savedAt || new Date().toISOString()
             };
           }
-          this.queueDraftSync(snapshot, storageKey);
+          const needsRemoteSync = !snapshot.letterId
+            || snapshot.localOnly === true
+            || snapshot.pendingSync === true
+            || snapshot.saved === false;
+          if (needsRemoteSync) this.queueDraftSync(snapshot, storageKey);
         } else {
           this.clearEmptyNewDraft(storageKey).catch(() => {});
         }
+      } else if (startNewComposition) {
+        // El enlace de navegación «Escribir carta» siempre inicia una carta nueva,
+        // incluso si se vuelve a pulsar mientras el editor ya está abierto.
+        // Usa una clave distinta para que la hidratación no recupere el borrador
+        // anterior que acabamos de dejar a salvo en IndexedDB.
+        window.clearTimeout(this.autosaveTimer);
+        this.state.editor = null;
+        this.localDraftKey = this.localDraftKeyFor(`new:${crypto.randomUUID()}`);
       }
   
       let editorHydration = null;
@@ -208,14 +222,63 @@ export class NavigationController {
       return `${route}:${accountId}`;
     }
 
-    uniqueLetters(items = []) {
+    uniqueLetters(items = [], folder = this.state?.route) {
       const seen = new Set();
-      return items.filter(item => {
+      const unique = items.filter(item => {
         const id = item?.id == null ? '' : String(item.id);
         if (!id || seen.has(id)) return false;
         seen.add(id);
         return true;
       });
+      if (folder !== 'drafts') return unique;
+
+      // Las copias creadas por una misma ráfaga de autosincronización se
+      // presentan como una sola creación. Se conserva el registro actualizado
+      // y se adjuntan los IDs para que Descartar retire todas las copias.
+      const signatures = new Map();
+      for (const item of unique) {
+        if (item?.status !== 'draft' || item?.reply_to_letter_id) continue;
+        const title = String(item.title || '').normalize('NFC').trim();
+        const body = String(item.body || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+        if (!body) continue;
+        const signature = `${String(item.sender_id || '')}\u0000${title}\u0000${body}`;
+        if (!signatures.has(signature)) signatures.set(signature, []);
+        signatures.get(signature).push(item);
+      }
+
+      const replaced = new Set();
+      const grouped = [];
+      const burstWindowMs = 30 * 60 * 1000;
+      for (const candidates of signatures.values()) {
+        if (candidates.length < 2) continue;
+        const chronological = [...candidates].sort((a, b) =>
+          new Date(a.created_at || a.updated_at || 0).getTime() - new Date(b.created_at || b.updated_at || 0).getTime());
+        let cluster = [];
+        let clusterStart = 0;
+        const flush = () => {
+          if (cluster.length < 2) { cluster = []; return; }
+          const ids = cluster.map(entry => String(entry.id));
+          const representative = [...cluster].sort((a, b) => {
+            const timeDelta = new Date(b.updated_at || b.created_at || 0).getTime()
+              - new Date(a.updated_at || a.created_at || 0).getTime();
+            return timeDelta || String(b.id).localeCompare(String(a.id));
+          })[0];
+          grouped.push({ ...representative, duplicateDraftCount: ids.length, duplicateLetterIds: ids });
+          ids.forEach(id => replaced.add(id));
+          cluster = [];
+        };
+        for (const candidate of chronological) {
+          const at = new Date(candidate.created_at || candidate.updated_at || 0).getTime();
+          if (cluster.length && at - clusterStart > burstWindowMs) flush();
+          if (!cluster.length) clusterStart = at;
+          cluster.push(candidate);
+        }
+        flush();
+      }
+      if (!replaced.size) return unique;
+      const result = [...unique.filter(item => !replaced.has(String(item.id))), ...grouped];
+      return result.sort((a, b) => new Date(b.updated_at || b.sent_at || b.created_at || 0).getTime()
+        - new Date(a.updated_at || a.sent_at || a.created_at || 0).getTime());
     }
 
     letterSummary(letterId) {
@@ -225,7 +288,7 @@ export class NavigationController {
         ...(this.state.dashboard?.recent || []),
         ...(this.state.selectedLetter?.thread || []),
         ...(this.state.selectedLetter?.letter ? [this.state.selectedLetter.letter] : [])
-      ]).find(item => String(item.id) === id) || null;
+      ], null).find(item => String(item.id) === id) || null;
     }
 
     prefetchRoute(route) {
@@ -291,7 +354,7 @@ export class NavigationController {
           hasMore: Boolean(data.notifications?.hasMore), loading: false
         };
       } else if (['inbox','sent','drafts','favorites','archive','trash'].includes(route)) {
-        this.state.letters = this.uniqueLetters(data.letters?.items || []);
+        this.state.letters = this.uniqueLetters(data.letters?.items || [], route);
         if (route === 'drafts' && this.state.localDraftPreview?.letterId
           && this.state.letters.some(item => String(item.id) === String(this.state.localDraftPreview.letterId))) {
           this.state.localDraftPreview = null;
@@ -442,7 +505,7 @@ export class NavigationController {
         const page = await this.repository.list(route, search, cursor, pagination.limit || 40);
         if (this.state.route !== route || this.session?.user?.id !== userId || this.state.search !== search) return;
         const priorCount = Number(pagination.loadedCount || this.state.letters.length);
-        this.state.letters = this.uniqueLetters([...(this.state.letters || []), ...(page.items || [])]);
+        this.state.letters = this.uniqueLetters([...(this.state.letters || []), ...(page.items || [])], route);
         this.state.pagination = {
           cursor: page.nextCursor || null,
           loadedCount: priorCount + (page.items || []).length,

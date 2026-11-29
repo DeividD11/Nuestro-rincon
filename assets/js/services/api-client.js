@@ -1,12 +1,14 @@
 import { APP_CONFIG } from '../config/app-config.js';
 
 export class ApiError extends Error {
-  constructor(message, status = 0, code = 'API_ERROR', details = null) {
+  constructor(message, status = 0, code = 'API_ERROR', details = null, retryAfterSeconds = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    const retry = Number(retryAfterSeconds);
+    this.retryAfterSeconds = Number.isFinite(retry) && retry > 0 ? Math.ceil(retry) : null;
   }
 }
 
@@ -97,7 +99,10 @@ export class ApiClient {
           } catch { /* La sesión ya no se puede renovar; se propaga el error original. */ }
         }
       }
-      throw new ApiError(data.message || 'La operación no se pudo completar.', response.status, data.code || 'REQUEST_FAILED', data.details || null);
+      const retryHeader = Number(response.headers?.get?.('Retry-After'));
+      const retryBody = Number(data.retryAfterSeconds);
+      const retryAfterSeconds = [retryHeader, retryBody].filter(value => Number.isFinite(value) && value > 0).reduce((max, value) => Math.max(max, value), 0) || null;
+      throw new ApiError(data.message || 'La operación no se pudo completar.', response.status, data.code || 'REQUEST_FAILED', data.details || null, retryAfterSeconds);
     }
     return data;
   }

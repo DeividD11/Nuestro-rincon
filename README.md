@@ -628,3 +628,41 @@ El botón destructivo de limpieza masiva ya no aparece en Borradores. Se encuent
 Las creaciones del usuario que ejecuta la acción se eliminan definitivamente para ambas personas sin requerir la confirmación de la otra cuenta. Para una carta o respuesta creada por la otra persona, se registra la confirmación de quien vacía su Papelera; el contenido compartido se purga cuando se cumplen las confirmaciones de ambas partes. Los elementos que esperan la otra confirmación siguen visibles en Papelera y se informan por separado. Los errores individuales no detienen el procesamiento del resto y la vista se actualiza al terminar.
 
 La acción masiva se bloquea mientras otra operación individual de carta está pendiente, evita ejecuciones simultáneas y requiere conexión para no presentar como vaciado un proceso no confirmado. No se requiere una migración ni un despliegue nuevo de Supabase: se reutiliza la operación `purge` que ya existe en `letters-api`.
+
+
+## Actualización v54 — notificaciones, borradores y Papelera
+
+- Los iconos de notificación reutilizan los sellos `letter-stamp`: las miniaturas privadas se solicitan bajo demanda, validan carta/propietario y recuperan la imagen al volver al viewport.
+- Las copias remotas creadas por una misma ráfaga de autosincronización se agrupan en Borradores. La acción de descarte mueve todas las copias del grupo a Papelera; no elimina su contenido de forma definitiva.
+- La sincronización conserva siempre el `letterId` y `creationRequestId` ya confirmados en IndexedDB, incluso cuando una instantánea en cola tenga una fecha más reciente.
+- El vaciado de Papelera usa una acción autenticada por lotes para evitar consumir el límite de ocho operaciones de seguridad por minuto con llamadas individuales. Los elementos compartidos siguen sujetos a la confirmación de la otra cuenta.
+- El tema claro utiliza una paleta coherente con la jerarquía del tema oscuro, y el placeholder de imágenes adapta el contraste al contexto claro/oscuro (incluido el papel de carta que conserva su superficie crema).
+- Supabase: `letters-api` v14; no se requiere migración de esquema.
+
+## Refinamiento visual y sellos de notificación v55 (29 de noviembre de 2026)
+
+El tema claro usa ahora una paleta cálida mate sin superficies blancas puras. Los tokens de fondo, superficie, línea, texto, acento, foco y sombra se mantienen coherentes con la jerarquía del tema oscuro; los componentes comparten radios, grosores de borde, espaciado y estructura, mientras que cambian únicamente las tonalidades. La paleta se comprueba con la auditoría de contraste incluida en el proyecto.
+
+Las notificaciones reutilizan la implementación `letter-stamp.has-image`. El renderizador toma el identificador de carta de `letter_id` (no el identificador propio de la notificación), conserva `sender_id`, valida la ruta de la primera imagen y deja que el observador de miniaturas solicite una URL privada firmada al entrar en pantalla. Se mantiene el fallback del sello y la recuperación del recurso al volver al viewport. No se introdujeron accesos públicos al bucket ni se alteró el esquema de datos.
+
+La carta de cumpleaños se entrega en la conversación como texto independiente listo para copiar en «Escribir carta»; no se crea ni se envía automáticamente una carta dentro de la cuenta.
+
+Validación local v55: 326 pruebas automatizadas; 24 combinaciones de contraste en ambos temas; verificación estructural e imports correcta; build de GitHub Pages correcto. Cobertura Node.js de `assets/js`: 34,48 % de líneas, 52,75 % de funciones y 56,96 % de ramas. No se ejecutó una prueba E2E de navegador real en esta sesión.
+
+
+## Guardado fiable y herramienta de imagen responsive v56 (29 de noviembre de 2026)
+
+El autoguardado local continúa persistiendo cada cambio en el dispositivo, mientras que las peticiones remotas se agrupan con un debounce de 3,2 segundos y un intervalo automático mínimo de 8 segundos. La cola por cuenta procesa los borradores pendientes de forma serial. Cuando `letters-api` devuelve HTTP 429 (`RATE_LIMITED`), el cliente conserva la copia local, lee `retryAfterSeconds` o `Retry-After` y programa un reintento con la instantánea más reciente. El identificador idempotente de una nueva carta se persiste antes de crearla, evitando duplicados si la creación remota se confirma pero el guardado posterior debe reintentarse. No se muestra el aviso genérico de error ni se envía una ráfaga al recuperar conexión. Los límites de producción no se modifican.
+
+La herramienta «Imagen» del editor conserva su icono y su etiqueta dentro del botón en escritorio, tablet y móvil. El ancho, alto, flex-basis, padding y caja del icono están definidos de forma explícita; en móvil el grupo de herramientas puede pasar a varias filas sin recortar la etiqueta ni permitir que sobresalga del botón.
+
+No se requieren migraciones SQL ni nuevos despliegues de Edge Functions para estos cambios de frontend. Los errores ajenos a la limitación 429 conservan el tratamiento de error correspondiente. Consulta `docs/DRAFT_SYNC.md` para el contrato y las reglas de reintento.
+
+
+## Editor nuevo y corrección responsive v57 (29 de noviembre de 2026)
+
+Al pulsar «Escribir carta» en la navegación —incluso cuando el enlace ya está activo— se inicia una composición vacía con un `creationRequestId` y una clave local nuevos. El contenido que estuviera en el editor anterior se persiste y queda en la cola de sincronización; para reanudarlo se utiliza la acción «Seguir escribiendo» desde Borradores. La sincronización tardía compara identidades no vacías: dos editores con `letterId = null` no se consideran la misma composición. Al completar la sincronización anterior se retira únicamente su emergencia, sin borrar la recuperación de otro editor que siga activo.
+
+El botón «Imagen» usa una cuadrícula interna de dos columnas, una para el SVG de 18 px y otra para la etiqueta. El mismo contrato de ancho, caja y desbordamiento se aplica en escritorio, tablet y móvil; se eliminó la antigua regla móvil contradictoria de 44 px que ocultaba/reintroducía el texto según el orden de las hojas de estilo.
+
+Esta entrega solo modifica el frontend y sus pruebas. No requiere migraciones, no despliega Edge Functions y no modifica borradores ni otros datos de Supabase.
