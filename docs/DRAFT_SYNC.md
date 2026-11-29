@@ -33,3 +33,8 @@ Una limitación temporal no se presenta al usuario como pérdida del borrador: e
 Cada entrada en «Escribir carta» desde un enlace de navegación solicita `newComposition`. Si ya había una composición abierta, conserva su última instantánea y solo la vuelve a encolar cuando no tiene una sincronización remota confirmada (`letterId` ausente, `localOnly`, `pendingSync` o `saved === false`). Un borrador remoto ya confirmado no genera otra escritura al pulsar el enlace activo. Después asigna otra clave local y otro `creationRequestId` al editor vacío. El usuario reanuda un borrador existente desde «Seguir escribiendo» en Borradores, no reutilizando el editor de composición nueva.
 
 Al confirmar una sincronización, `sameDraftEditor` solo reconoce el editor actual si coincide una identidad no vacía (`letterId` remoto o `creationRequestId` de una composición nueva). La igualdad entre dos valores nulos de `letterId` nunca identifica una carta. Una sincronización antigua tampoco repuebla el editor recién abierto ni elimina una emergencia que pertenezca a otro editor activo.
+
+
+## Edición de cartas ya enviadas
+
+Los cambios provisionales de una carta enviada usan una clave local `edit-sent:<letterId>` y permanecen exclusivamente en IndexedDB con `editingSent: true` y `pendingSync: false`. No se escriben en la clave de emergencia general, no pasan por `queueDraftSync`, `enqueueDraftSync`, el sondeo de pendientes ni el temporizador de reintentos. Al salir o cerrar la página se conserva la copia temporal local; la modificación remota solo ocurre mediante el flujo explícito de edición que valida remitente y revisión. Las emergencias antiguas marcadas `editingSent` se eliminan al leerlas y no se restauran como borradores.

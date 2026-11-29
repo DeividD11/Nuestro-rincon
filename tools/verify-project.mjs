@@ -64,6 +64,16 @@ const required = [
 ];
 
 const failures = [];
+// Una extracción de ZIP sobre un repositorio existente no elimina archivos
+// antiguos. Detecta este test residual antes de que npm test ejecute expectativas
+// incompatibles con la arquitectura actual y muestra cómo retirarlo de Git.
+const obsoleteTestFiles = ['tests/v52-password-notifications-drafts.test.mjs'];
+for (const path of obsoleteTestFiles) {
+  if (await access(join(root, path)).then(() => true).catch(() => false)) {
+    failures.push(`Prueba residual obsoleta: ${path}. Retírala del repositorio con: git rm ${path}`);
+  }
+}
+
 for (const path of required) {
   try {
     await access(join(root, path));

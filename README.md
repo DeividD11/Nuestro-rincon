@@ -666,3 +666,21 @@ Al pulsar «Escribir carta» en la navegación —incluso cuando el enlace ya es
 El botón «Imagen» usa una cuadrícula interna de dos columnas, una para el SVG de 18 px y otra para la etiqueta. El mismo contrato de ancho, caja y desbordamiento se aplica en escritorio, tablet y móvil; se eliminó la antigua regla móvil contradictoria de 44 px que ocultaba/reintroducía el texto según el orden de las hojas de estilo.
 
 Esta entrega solo modifica el frontend y sus pruebas. No requiere migraciones, no despliega Edge Functions y no modifica borradores ni otros datos de Supabase.
+
+
+## Metadatos de cartas y limpieza de pruebas residuales v58 (29 de noviembre de 2026)
+
+Las tarjetas de correspondencia muestran en la línea `.letter-info small` el nombre de la otra persona y la fecha completa con hora y minutos. El timestamp se representa mediante `<time datetime="…">`, evitando repetir la fecha en una segunda columna. El formato utiliza el idioma `es-CO` y la zona horaria local del navegador mediante el formateador compartido.
+
+**Actualización de repositorios existentes:** la distribución v57/v58 no contiene `tests/v52-password-notifications-drafts.test.mjs`. Si se extrajo un ZIP sobre una carpeta Git existente, la extracción no borra archivos antiguos que ya estaban en el repositorio. El log de GitHub aportado muestra que ese archivo residual añade 19 pruebas antiguas (353 en total frente a las 334 de la distribución v57) y provoca 14 fallos por expectativas ya sustituidas. Retíralo del repositorio con `git rm tests/v52-password-notifications-drafts.test.mjs`; no desactives `npm test` ni elimines el gate de GitHub Actions.
+
+Verificación local v58: `npm test`, `npm run check`, `npm run check:contrast`, `npm run build:pages` y `npm run test:coverage`. No se necesitan cambios de Supabase, migraciones SQL ni despliegues de Edge Functions.
+
+
+### Aclaración CI v58: limpieza de pruebas antiguas
+
+La verificación `npm run check` detecta de forma explícita `tests/v52-password-notifications-drafts.test.mjs` cuando queda en una carpeta Git existente después de extraer una versión más reciente. El error muestra el comando `git rm` correspondiente. No se ha desactivado `npm test`, no se han omitido pruebas y no se ha debilitado el pipeline de GitHub Pages.
+
+Los buffers temporales al editar cartas enviadas ahora se mantienen exclusivamente en IndexedDB (`editingSent: true`, `pendingSync: false`). Nunca se incluyen en la emergencia general ni en la cola de sincronización de borradores.
+
+Validación actualizada de esta entrega v58: 349/349 pruebas automatizadas, verificación de 143 archivos y 36 módulos JavaScript, auditoría de 24 combinaciones de contraste, build de GitHub Pages y cobertura aprobada (37,12 % líneas; 52,41 % funciones; 55,52 % ramas). No se ejecutaron pruebas dinámicas contra datos de producción ni se desplegaron funciones o migraciones.

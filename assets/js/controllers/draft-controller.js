@@ -376,6 +376,9 @@ export class DraftController {
     }
 
     enqueueDraftSync(snapshot, storageKey, options = {}) {
+      // Los buffers de edición de cartas enviadas se guardan solo en IndexedDB;
+      // nunca deben entrar al endpoint de creación/sincronización de borradores.
+      if (snapshot?.editingSent === true) return Promise.resolve({ status: 'local', localOnly: true });
       const userId = String(this.session?.user?.id || '');
       if (!userId || typeof storageKey !== 'string' || !storageKey.startsWith(`${userId}:`)) return Promise.resolve({ status: 'discarded' });
       if (this.discardedLocalDraftKeys?.has(storageKey)) return Promise.resolve({ status: 'discarded' });
@@ -814,6 +817,7 @@ export class DraftController {
     }
 
     queueDraftSync(snapshot, storageKey) {
+      if (snapshot?.editingSent === true) return;
       if (this.discardedLocalDraftKeys?.has(storageKey)) return;
       if (!snapshot?.letterId && !this.hasDraftBody(snapshot?.body)) {
         this.clearEmptyNewDraft(storageKey).catch(() => {});

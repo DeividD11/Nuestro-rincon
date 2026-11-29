@@ -1,7 +1,7 @@
 import { escapeHtml, sanitizeRichHtml, plainTextFromHtml } from '../utils/dom.js';
 import { renderLetterBodyHtml, renderEditorBodyHtml } from '../utils/letter-images.js';
 import { APP_CONFIG } from '../config/app-config.js';
-import { formatDate, greeting, relativeDate } from '../utils/format.js';
+import { formatDate, greeting } from '../utils/format.js';
 
 export function renderHome(view, state) {
     const stats = state.dashboard || {};
@@ -69,10 +69,18 @@ export function letterCard(view, item, compact = false, state = {}) {
     const title = escapeHtml(item.title || 'Sin título');
     const other = escapeHtml(item.otherName || (item.status === 'draft' ? 'Borrador personal' : 'Correspondencia'));
     const date = item.sent_at || item.updated_at || item.created_at;
+    const parsedDate = date ? new Date(date) : null;
+    const dateTime = parsedDate && !Number.isNaN(parsedDate.getTime())
+      ? ` datetime="${escapeHtml(parsedDate.toISOString())}"`
+      : '';
     const badge = item.isInTrash ? 'En papelera' : item.status === 'draft' ? 'Borrador' : item.isArchived ? 'Archivada' : item.isFavorite ? 'Favorita' : 'Carta';
     const icon = item.isInTrash ? '⌫' : item.status === 'draft' ? '✎' : item.isArchived ? '⌑' : '✉';
     const isLocalDraft = Boolean(item.localDraftKey || item.id?.startsWith?.('local:'));
-    const main = `<button type="button" class="letter-card-main" data-action="${isLocalDraft ? 'edit-local-draft' : 'open-letter'}" ${isLocalDraft ? `data-local-draft-key="${escapeHtml(item.localDraftKey || '')}"` : `data-letter-id="${escapeHtml(item.id)}"` }><span class="letter-info"><strong>${title}</strong><small>${item.status === 'draft' ? 'Borrador personal' : other} · ${escapeHtml(relativeDate(date))}</small></span><span class="letter-meta"><time>${escapeHtml(formatDate(date, {time:false}))}</time>${unread ? '<span class="status-pill unread">Sin leer</span>' : compact ? '' : `<span class="status-pill">${badge}</span>`}</span></button>`;
+    const metaLabel = unread
+      ? '<span class="status-pill unread">Sin leer</span>'
+      : compact ? '' : `<span class="status-pill">${badge}</span>`;
+    const metaMarkup = metaLabel ? `<span class="letter-meta">${metaLabel}</span>` : '';
+    const main = `<button type="button" class="letter-card-main" data-action="${isLocalDraft ? 'edit-local-draft' : 'open-letter'}" ${isLocalDraft ? `data-local-draft-key="${escapeHtml(item.localDraftKey || '')}"` : `data-letter-id="${escapeHtml(item.id)}"` }><span class="letter-info"><strong>${title}</strong><small>${item.status === 'draft' ? 'Borrador personal' : other} · <time${dateTime}>${escapeHtml(formatDate(date, {time:true}))}</time></small></span>${metaMarkup}</button>`;
     const stamp = renderLetterStamp(item, icon);
     if (compact) return `<article class="letter-card compact">${stamp}${main}</article>`;
     let actions = '';

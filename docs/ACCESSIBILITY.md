@@ -127,3 +127,13 @@ Los iconos de notificación que representan cartas con imagen reutilizan el mism
 ## Control Imagen del editor v57
 
 El botón conserva una cuadrícula interna de 18 px para el icono y una columna flexible para el texto «Imagen». El texto no se oculta en móvil: la herramienta mantiene un ancho táctil propio y puede pasar a otra fila cuando la barra no dispone de espacio. El contenedor recorta cualquier desbordamiento accidental y el SVG no puede encogerse ni ocupar el espacio de la etiqueta. Validar en móvil estrecho, móvil ancho, tablet y escritorio; la auditoría CSS automatizada comprueba ambas columnas y las reglas del breakpoint de 440 px.
+
+
+## Fecha y hora de las tarjetas v58
+
+La línea `.letter-info small` contiene tanto el nombre asociado a la correspondencia como el timestamp completo. La fecha se expone en un elemento `<time datetime="…">`, con idioma `es-CO` y zona horaria local del navegador, a través del formateador compartido. El formato conserva hora y minutos en todas las tarjetas, incluidas las tarjetas compactas del inicio.
+
+Al actualizar un repositorio antiguo mediante extracción sobre una carpeta existente, retira los tests obsoletos residuales con `git rm tests/v52-password-notifications-drafts.test.mjs` cuando estén presentes. El archivo no forma parte de la distribución actual y sus expectativas de versiones anteriores no deben bloquear el gate actual.
+
+
+Los buffers temporales al editar cartas enviadas permanecen solo en IndexedDB; no se restauran desde la emergencia general ni se incorporan a la cola de sincronización de borradores. La acción de guardar la edición continúa siendo explícita y conserva el control de remitente/revisión.

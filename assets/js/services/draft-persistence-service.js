@@ -23,7 +23,7 @@ export function emergencyDraftStorageKey(controller) {
 
 export function persistEmergencyDraft(controller, snapshot = null) {
       const editor = snapshot || (controller.state.editor ? { ...controller.state.editor, ...controller.readEditorFromDom() } : null);
-      if (!editor || editor.parentLetterId) return;
+      if (!editor || editor.parentLetterId || editor.editingSent === true) return;
       if (!editor.letterId && !controller.hasDraftBody(editor.body)) return;
       const userId = controller.session?.user?.id;
       if (!userId) return;
@@ -46,6 +46,12 @@ export function readEmergencyDraft(controller, expectedKey = null) {
         if (!raw) return null;
         const draft = JSON.parse(raw);
         if (draft.userId !== userId || !draft.key || draft.parentLetterId) return null;
+        // Limpia una emergencia antigua si una edición enviada llegó a escribirse
+        // aquí por una versión previa; nunca debe restaurarse como borrador.
+        if (draft.editingSent === true) {
+          localStorage.removeItem(controller.emergencyDraftStorageKey());
+          return null;
+        }
         if (!draft.letterId && !controller.hasDraftBody(draft.body)) {
           localStorage.removeItem(controller.emergencyDraftStorageKey());
           return null;
@@ -70,7 +76,8 @@ export async function restoreEmergencyDraft(controller) {
 
 export async function hydrateEditorFromLocal(controller, storageKey, identity) {
       const local = await getLocalDraft(storageKey);
-      if (!local || controller.state.route !== 'write' || controller.state.editor?.creationRequestId !== identity) return;
+      if (!local || (local.editingSent === true && controller.state.editor?.editingSent !== true)
+        || controller.state.route !== 'write' || controller.state.editor?.creationRequestId !== identity) return;
       const emergency = controller.readEmergencyDraft(storageKey);
       const newest = [local, emergency].filter(Boolean)
         .sort((a,b) => new Date(b.savedAt || 0).getTime() - new Date(a.savedAt || 0).getTime())[0];
@@ -84,11 +91,18 @@ export async function hydrateEditorFromLocal(controller, storageKey, identity) {
 
 export function flushDraftOnExit(controller) {
       if (!controller.state.editor) return;
-      const snapshot = { ...controller.state.editor, ...controller.readEditorFromDom(), saving: true, saved: false, pendingSync: true, localOnly: true };
+      const editingSent = controller.state.editor.editingSent === true;
+      const snapshot = { ...controller.state.editor, ...controller.readEditorFromDom(), saving: false, saved: false, pendingSync: !editingSent, localOnly: true };
       if (!snapshot.letterId && !controller.hasDraftBody(snapshot.body)) return;
       if (snapshot.parentLetterId && !controller.hasDraftBody(snapshot.body)) return;
-      controller.persistEmergencyDraft(snapshot);
       const storageKey = controller.localDraftKey || controller.localDraftKeyFor(snapshot.letterId ? `letter:${snapshot.letterId}` : 'new');
+      if (editingSent) {
+        // La edición de una carta enviada espera una confirmación explícita y
+        // se aplica con su endpoint de revisión, nunca como borrador nuevo.
+        putLocalDraft({ key: storageKey, ...snapshot, editingSent: true, pendingSync: false, localOnly: true }).catch(() => {});
+        return;
+      }
+      controller.persistEmergencyDraft(snapshot);
       putLocalDraft({ key: storageKey, ...snapshot }).then(() => {
         if (navigator.onLine) controller.enqueueDraftSync(snapshot, storageKey, { keepalive: true }).catch(() => {});
       }).catch(() => {});
@@ -97,10 +111,15 @@ export function flushDraftOnExit(controller) {
 export async function persistLocalDraft(controller) {
       if (!controller.state.editor) return;
       const current = controller.readEditorFromDom();
-      controller.state.editor = { ...controller.state.editor, ...current, savedAt: controller.state.editor.savedAt || new Date().toISOString(), pendingSync: true, saved: false };
+      const editingSent = controller.state.editor.editingSent === true;
+      controller.state.editor = { ...controller.state.editor, ...current, savedAt: controller.state.editor.savedAt || new Date().toISOString(), pendingSync: !editingSent, saved: false, localOnly: editingSent || controller.state.editor.localOnly === true };
       const storageKey = controller.localDraftKey || controller.localDraftKeyFor(controller.state.editor.letterId ? `letter:${controller.state.editor.letterId}` : 'new');
       if (!controller.state.editor.letterId && !controller.hasDraftBody(controller.state.editor.body)) {
         await controller.clearEmptyNewDraft(storageKey);
+        return;
+      }
+      if (editingSent) {
+        await putLocalDraft({ key: storageKey, ...controller.state.editor, editingSent: true, localOnly: true, pendingSync: false });
         return;
       }
       controller.persistEmergencyDraft(controller.state.editor);

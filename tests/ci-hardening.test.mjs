@@ -64,3 +64,12 @@ test('el test de streaming usa RequestInit compatible con Deno', async () => {
   assert.match(source, /body:\s*stream/);
   assert.doesNotMatch(source, /\bduplex\s*:/, 'Deno RequestInit no debe recibir la propiedad específica de Node duplex');
 });
+
+
+test('la verificación detecta pruebas antiguas residuales en extracciones sobre repositorios existentes', async () => {
+  const verifier = await read('../tools/verify-project.mjs');
+  assert.match(verifier, /tests\/v52-password-notifications-drafts\.test\.mjs/);
+  assert.match(verifier, /Prueba residual obsoleta/);
+  assert.match(verifier, /git rm \$\{path\}/);
+  assert.match(verifier, /npm test/);
+});

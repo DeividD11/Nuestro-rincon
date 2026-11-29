@@ -20,6 +20,7 @@ export function sameDraftEditor(currentEditor, snapshot, remoteDraftId = '') {
  * explícitamente como adaptador para reutilizar estado y operaciones de UI sin
  * volver a concentrar persistencia en DraftController. */
 export async function syncDraftSnapshot(controller, initialSnapshot, initialStorageKey, options = {}) {
+  if (initialSnapshot?.editingSent === true) return { status: 'local', localOnly: true };
   if (!initialSnapshot || !navigator.onLine) return { status: 'local' };
   if (controller.discardedLocalDraftKeys?.has(initialStorageKey)) return { status: 'discarded' };
   if (!initialSnapshot.letterId && !controller.hasDraftBody(initialSnapshot.body)) {

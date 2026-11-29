@@ -95,6 +95,7 @@ html[data-theme="dark"] .purge-guidance{background:#24211f;border-color:var(--li
   box-shadow:0 9px 24px rgba(63,44,35,.075);
 }
 .app-shell .letter-info strong { font-size:var(--nr-card-title-size); }
+.app-shell .letter-info small time { font:inherit; color:inherit; font-variant-numeric:tabular-nums; }
 .app-shell .letter-info small,
 .app-shell .letter-meta time,
 .app-shell .notification-item small,
