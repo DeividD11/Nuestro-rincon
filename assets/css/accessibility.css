@@ -93,9 +93,9 @@ html[data-theme="dark"] .letter-editor:empty:before { color: #b7aaa1; opacity: 1
 /* -------------------------------------------------------------------------- */
 /* WCAG 2.2 AA: correcciones detectadas por Playwright en GitHub Actions.       */
 /* -------------------------------------------------------------------------- */
-/* Estado de entrega: 4.82:1 sobre el papel claro (#fffdf8). */
+/* Estado de entrega: 5.30:1 sobre el papel cálido del tema claro (#eee3d7). */
 html:not([data-theme="dark"]) .letter-paper .delivery-status {
-  color: #657565;
+  color: #4d614d;
 }
 
 /* Acción secundaria del diálogo: contraste superior a 4.5:1 en tema claro. */

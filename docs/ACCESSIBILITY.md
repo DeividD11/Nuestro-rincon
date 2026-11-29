@@ -137,3 +137,8 @@ Al actualizar un repositorio antiguo mediante extracción sobre una carpeta exis
 
 
 Los buffers temporales al editar cartas enviadas permanecen solo en IndexedDB; no se restauran desde la emergencia general ni se incorporan a la cola de sincronización de borradores. La acción de guardar la edición continúa siendo explícita y conserva el control de remitente/revisión.
+
+
+### Estado de entrega sobre el papel cálido
+
+El estado `.delivery-status` dentro de una carta en tema claro utiliza `#4d614d` sobre el papel `#eee3d7` (aproximadamente 5,30:1). No se debe medir este texto contra el papel blanco legado (`#fffdf8`), porque la superficie real del tema claro se define en `theme-light-polish.css`. El estado del tema oscuro conserva su regla independiente.

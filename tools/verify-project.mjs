@@ -23,7 +23,7 @@ const required = [
   'assets/js/services/recovery-vault.js',
   'assets/js/services/draft-sync-queue.js', 'assets/js/services/draft-sync-service.js', 'assets/js/services/draft-persistence-service.js', 'assets/js/services/adaptive-poller.js', 'assets/js/utils/dom.js',
   'tests/helpers/controller-source.mjs', 'tests/controller-modularization.test.mjs', 'tests/e2e/accessibility.spec.mjs', 'tests/ci-hardening.test.mjs', 'tests/search-optimization.test.mjs',
-  'tests/accessibility-release.test.mjs', 'tests/v47-synchronous-ui-theme.test.mjs', 'tests/backup-account-recovery.test.mjs', 'tests/package-distribution.test.mjs', 'tests/documentation-integrity.test.mjs', 'scripts/package-zip.mjs', 'tools/contrast-audit.mjs', 'package-lock.json', '.nvmrc',
+  'tests/accessibility-release.test.mjs', 'tests/v47-synchronous-ui-theme.test.mjs', 'tests/backup-account-recovery.test.mjs', 'tests/package-distribution.test.mjs', 'tests/documentation-integrity.test.mjs', 'tests/v61-letter-reading-scroll-stability.test.mjs', 'scripts/package-zip.mjs', 'tools/contrast-audit.mjs', 'package-lock.json', '.nvmrc',
   'scripts/backup/create-backup.sh', 'scripts/backup/restore-to-isolated.sh', 'scripts/backup/restore-storage-only.sh', 'scripts/backup/storage-objects.mjs', 'scripts/run-db-tests.mjs',
   'docs/BACKUP_RESTORE.md', 'docs/ACCOUNT_RECOVERY.md',
   'docs/ACCESSIBILITY.md', 'docs/PUSH_NOTIFICATIONS_ROADMAP.md', 'docs/CI_RELEASE_POLICY.md', 'docs/PAGINATION.md', 'docs/CONTROLLER_ARCHITECTURE.md',

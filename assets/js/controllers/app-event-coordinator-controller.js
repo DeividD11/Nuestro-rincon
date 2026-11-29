@@ -375,33 +375,16 @@ export class AppEventCoordinatorController {
       this.letterBodyImageObserver = new IntersectionObserver(entries => {
         for (const entry of entries) {
           const image = entry.target;
-          const frame = image.closest('.letter-image-frame');
-          if (!frame) continue;
-          if (entry.isIntersecting) {
-            image.dataset.inViewport = 'true';
-            const suspended = image.dataset.suspendedSrc;
-            if (suspended) {
-              frame.classList.add('is-loading');
-              frame.classList.remove('is-error');
-              const label = frame.querySelector('.letter-image-placeholder-label');
-              if (label) label.textContent = 'Cargando imagen…';
-              image.loading = 'eager';
-              image.src = suspended;
-              delete image.dataset.suspendedSrc;
-            }
-          } else if (image.dataset.inViewport === 'true' && image.complete && image.naturalWidth > 0) {
-            const source = image.currentSrc || image.src || '';
-            if (source) {
-              image.dataset.suspendedSrc = source;
-              image.removeAttribute('src');
-              frame.classList.add('is-loading');
-              frame.classList.remove('is-error');
-              const label = frame.querySelector('.letter-image-placeholder-label');
-              if (label) label.textContent = 'Cargando imagen…';
-            }
-          }
+          if (!entry.isIntersecting) continue;
+
+          // Promueve la carga diferida cuando la imagen se acerca al viewport,
+          // pero conserva el src una vez cargado. Descargarlo al salir de pantalla
+          // hacía que el marco alternara entre el tamaño real y el placeholder;
+          // el cambio de altura provocaba saltos durante la lectura en móviles.
+          if (!image.complete && image.loading === 'lazy') image.loading = 'eager';
+          this.letterBodyImageObserver.unobserve(image);
         }
-      }, { root: null, rootMargin: '80px 0px', threshold: 0.01 });
+      }, { root: null, rootMargin: '120px 0px', threshold: 0.01 });
     }
     const observeNewImages = () => {
       for (const image of this.root.querySelectorAll('.letter-image-frame img[data-image-path]')) {

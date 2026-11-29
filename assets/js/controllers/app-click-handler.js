@@ -18,13 +18,20 @@ if (!actionTarget) {
 const action = actionTarget.dataset.action;
 const guardedLetterActions = new Set(['toggle-favorite','toggle-archive','trash-letter','restore-letter','purge-letter','reply-letter','edit-draft','preview-send-draft','edit-sent-letter']);
 const guardedLetterId = guardedLetterActions.has(action) ? String(actionTarget.dataset.letterId || '') : '';
+const guardedLocalDraftKey = action === 'preview-send-draft' && !guardedLetterId
+  ? String(actionTarget.dataset.localDraftKey || '') : '';
+const guardedLocalActionKey = guardedLocalDraftKey ? `local:${guardedLocalDraftKey}` : '';
+const guardedActionKey = guardedLetterId || guardedLocalActionKey;
 const guardedButtons = guardedLetterId
   ? [...this.root.querySelectorAll('button[data-letter-id]')].filter(button => button.dataset.letterId === guardedLetterId)
-  : [];
+  : guardedLocalDraftKey
+    ? [...this.root.querySelectorAll('button[data-local-draft-key]')].filter(button => button.dataset.localDraftKey === guardedLocalDraftKey)
+    : [];
 if (guardedLetterId && this.pendingLetterActions.has(guardedLetterId)) return;
+if (guardedLocalActionKey && this.pendingLetterActions.has(guardedLocalActionKey)) return;
 const previousDisabled = guardedButtons.map(button => [button, button.disabled]);
-if (guardedLetterId) {
-  this.pendingLetterActions.add(guardedLetterId);
+if (guardedActionKey) {
+  this.pendingLetterActions.add(guardedActionKey);
   guardedButtons.forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
 }
 try {
@@ -157,7 +164,10 @@ try {
     }
     case 'preview-send': await this.previewSend(); break;
     case 'save-sent-edits': await this.saveSentLetterEdits(); break;
-    case 'preview-send-draft': await this.openLetterForSend(actionTarget.dataset.letterId); break;
+    case 'preview-send-draft':
+      if (actionTarget.dataset.localDraftKey && !actionTarget.dataset.letterId) await this.openLocalDraftForSend(actionTarget.dataset.localDraftKey);
+      else await this.openLetterForSend(actionTarget.dataset.letterId);
+      break;
     case 'confirm-send': await this.confirmSend(); break;
     case 'dismiss-modal': this.closeModal(); break;
     case 'edit-draft': await this.editDraft(actionTarget.dataset.letterId); break;
@@ -450,8 +460,9 @@ try {
   if (!error?.actionFeedbackShown) showToast(error.message || 'La operación no se pudo completar.', 'error');
   if (error.status === 401) this.forceLogout();
 } finally {
-  if (guardedLetterId) {
-    this.pendingLetterActions.delete(guardedLetterId);
+  if (guardedLetterId) this.pendingLetterActions.delete(guardedLetterId);
+  if (guardedLocalActionKey) this.pendingLetterActions.delete(guardedLocalActionKey);
+  if (guardedActionKey) {
     previousDisabled.forEach(([button, wasDisabled]) => {
       if (!button.isConnected) return;
       button.disabled = wasDisabled;

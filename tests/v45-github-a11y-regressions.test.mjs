@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const accessibilityCss = await readFile(new URL('../assets/css/accessibility.css', import.meta.url), 'utf8');
+const lightThemeCss = await readFile(new URL('../assets/css/theme-light-polish.css', import.meta.url), 'utf8');
 const e2eSpec = await readFile(new URL('./e2e/accessibility.spec.mjs', import.meta.url), 'utf8');
 
 function luminance(hex) {
@@ -16,9 +17,12 @@ function contrast(foreground, background) {
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
 
-test('el estado de entrega conserva contraste AA en papel claro', () => {
-  assert.ok(contrast('#657565', '#fffdf8') >= 4.5);
+test('el estado de entrega conserva contraste AA sobre el papel cálido del tema claro', () => {
+  // El fondo real procede de la paleta cálida del papel, no del blanco legado.
+  assert.match(lightThemeCss, /html\[data-theme="light"\] \.letter-paper \{[\s\S]*?background:\s*#eee3d7/i);
+  assert.ok(contrast('#4d614d', '#eee3d7') >= 4.5);
   assert.match(accessibilityCss, /html:not\(\[data-theme="dark"\]\) \.letter-paper \.delivery-status/);
+  assert.match(accessibilityCss, /color:\s*#4d614d/i);
 });
 
 test('los controles de diálogo corregidos conservan contraste AA', () => {

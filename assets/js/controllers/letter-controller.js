@@ -30,7 +30,11 @@ export class LetterController {
         }
       }
       if (this.state.route === 'letter' && this.state.selectedLetter?.letter?.id === letter.id) {
-        this.renderCurrentRoute();
+        // El recibo de lectura solo modifica una línea del papel. Reconstruir
+        // todo el detalle sustituía el DOM bajo el dedo y podía desplazar el
+        // scroll unos píxeles en Safari/Chrome móvil.
+        const deliveryStatus = this.root?.querySelector?.('.letter-paper .delivery-status');
+        if (deliveryStatus) deliveryStatus.textContent = `Leída el ${formatDate(readAt)}`;
       }
   
       // La lectura se confirma fuera del camino de navegación: no bloquea el
@@ -196,6 +200,33 @@ export class LetterController {
       await this.previewSend();
     }
 
+    async openLocalDraftForSend(storageKey = '') {
+      const userId = String(this.session?.user?.id || '');
+      const key = String(storageKey || this.state.localDraftPreview?.localDraftKey || '');
+      if (!userId || !key.startsWith(`${userId}:`)) throw new Error('No se pudo verificar la identidad del borrador local.');
+      const local = await getLocalDraft(key);
+      const fallback = this.state.localDraftPreview?.localDraftKey === key
+        ? this.state.localDraftPreview
+        : (this.state.localReplyDrafts || []).find(item => item.localDraftKey === key) || null;
+      const draft = local || fallback;
+      if (!draft || draft.editingSent === true) throw new Error('No encontramos un borrador disponible para revisar. Actualiza la lista e inténtalo de nuevo.');
+      this.localDraftKey = key;
+      this.state.editor = {
+        ...draft,
+        letterId: draft.letterId || null,
+        creationRequestId: draft.creationRequestId || crypto.randomUUID(),
+        parentLetterId: draft.parentLetterId || null,
+        revision: Number(draft.revision) || 1,
+        saving: false,
+        saved: Boolean(draft.saved),
+        localOnly: !draft.letterId || Boolean(draft.localOnly),
+        pendingSync: !draft.letterId || Boolean(draft.pendingSync)
+      };
+      // La vista previa desde Borradores puede sincronizar antes de presentar
+      // la confirmación, sin navegar ni reemplazar la tarjeta que recibió el foco.
+      await this.previewSend({ manual: true });
+    }
+
     async editLocalDraft(storageKey = '') {
       const key = storageKey || this.state.localDraftPreview?.localDraftKey || this.localDraftKeyFor('new');
       const local = await getLocalDraft(key);
@@ -258,9 +289,9 @@ export class LetterController {
       this.onInput({ target: editor });
     }
 
-    async previewSend() {
+    async previewSend(options = {}) {
       if (!navigator.onLine) throw new Error('Necesitas conexión para enviar. El borrador permanece guardado en este dispositivo.');
-      await this.saveDraft(true);
+      await this.saveDraft(true, options);
       const editor = this.state.editor;
       if (!editor?.parentLetterId && (!editor?.letterId || editor.localOnly || editor.conflict)) throw new Error('No se pudo sincronizar el borrador con el servidor. Se conserva la copia local; vuelve a intentarlo antes de enviar.');
       if (!plainTextFromHtml(editor?.body || '').trim()) throw new Error('Escribe el contenido de la carta antes de enviarla.');

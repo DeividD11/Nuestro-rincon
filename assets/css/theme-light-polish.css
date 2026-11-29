@@ -322,12 +322,15 @@ html[data-theme="light"] .letter-paper .letter-body :where(*) { color: #3e332d !
 html[data-theme="light"] .letter-paper .letter-meta,
 html[data-theme="light"] .letter-paper .letter-byline { color: #705f55 !important; }
 
-/* Las miniaturas de notificación usan el componente letter-stamp sin estilos paralelos. */
+/* El sello de notificación conserva las dimensiones del letter-stamp de cada letter-card.
+   El selector directo evita que el layout flexible del texto pueda agrandar la miniatura. */
 .notification-item { align-items: center; }
-.notification-type-icon {
-  flex: 0 0 46px;
-  width: 46px;
-  height: 46px;
+.notification-item > .notification-type-icon {
+  flex: 0 0 42px;
+  width: 42px;
+  min-width: 42px;
+  max-width: 42px;
+  height: 42px;
   margin: 0;
   border-radius: 13px;
 }
@@ -386,9 +389,15 @@ html[data-theme="dark"] .letter-paper .letter-image-placeholder-label {
   text-shadow: 0 1px 0 rgba(255, 250, 243, .8);
 }
 
-@media (max-width: 520px) {
-  .notification-type-icon { flex-basis: 40px; width: 40px; height: 40px; }
-  .notification-item { gap: 9px; padding: 10px; }
+@media (max-width: 720px) {
+  .notification-item { align-items: flex-start; gap: 9px; padding: 10px; }
+  .notification-item > .notification-type-icon {
+    flex-basis: 38px;
+    width: 38px;
+    min-width: 38px;
+    max-width: 38px;
+    height: 38px;
+  }
   .notification-item > .btn { flex: 0 0 auto; padding-inline: 8px; font-size: 10px; }
   .duplicate-draft-count { white-space: normal; }
 }

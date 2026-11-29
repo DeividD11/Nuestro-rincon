@@ -60,6 +60,7 @@ Su arquitectura mantiene separados los modelos, las vistas, los controladores, l
 
 - Redacción de cartas con título y contenido enriquecido.
 - Guardado de borradores y autoguardado local/remoto.
+- Vista previa y envío de borradores directamente desde sus tarjetas, incluidos los borradores locales pendientes de sincronización y las respuestas guardadas localmente.
 - Envío de cartas y respuestas dentro de conversaciones.
 - Navegación entre cartas y respuestas del mismo hilo sin recargar la aplicación ni volver a solicitar cada carta ya cargada.
 - Hasta seis imágenes por carta o respuesta; se redimensionan y rasterizan en el navegador antes de subirlas y se muestran con límites responsive.
@@ -684,3 +685,23 @@ La verificación `npm run check` detecta de forma explícita `tests/v52-password
 Los buffers temporales al editar cartas enviadas ahora se mantienen exclusivamente en IndexedDB (`editingSent: true`, `pendingSync: false`). Nunca se incluyen en la emergencia general ni en la cola de sincronización de borradores.
 
 Validación actualizada de esta entrega v58: 349/349 pruebas automatizadas, verificación de 143 archivos y 36 módulos JavaScript, auditoría de 24 combinaciones de contraste, build de GitHub Pages y cobertura aprobada (37,12 % líneas; 52,41 % funciones; 55,52 % ramas). No se ejecutaron pruebas dinámicas contra datos de producción ni se desplegaron funciones o migraciones.
+
+
+## Corrección de contraste en el estado de entrega v59 (29 de noviembre de 2026)
+
+GitHub Actions ejecutó las 68 pruebas de Playwright de accesibilidad y detectó que `.delivery-status` no alcanzaba WCAG AA dentro del papel de carta del tema claro. El color anterior `#657565` se había auditado contra el fondo blanco legado `#fffdf8`, mientras que `theme-light-polish.css` asigna al papel cálido el fondo real `#eee3d7`. Se cambió el primer plano claro a `#4d614d`, con una relación de contraste aproximada de 5,30:1 sobre ese fondo. El tono verde de estado se conserva y la regla del tema oscuro no cambia.
+
+La regresión queda cubierta por una prueba unitaria que vincula el color del estado con el fondo cálido real y comprueba el umbral 4,5:1. La validación E2E debe confirmar las 68 pruebas en GitHub Actions; no se desactivó ni se redujo el gate WCAG. No se necesitan cambios de Supabase, migraciones SQL ni despliegues de Edge Functions.
+
+
+## Ajuste responsive de miniaturas en Notificaciones v60 (29 de noviembre de 2026)
+
+Los sellos con imagen de `notification-item` conservan ahora las mismas dimensiones que los sellos de `letter-card`: 42 × 42 px en escritorio y tablet, y 38 × 38 px en móvil (hasta 720 px). La regla flexible de las notificaciones se limita a `.notification-content`; ya no se aplica indiscriminadamente a todos los `div` hijos, por lo que la miniatura no puede crecer hasta el ancho base de 180 px del texto. El recorte de imagen continúa usando `object-fit: cover` dentro del sello y la carga privada no cambia.
+
+La regresión queda cubierta con pruebas que comparan los tamaños entre tarjetas y notificaciones y verifican que el layout flexible no afecte al sello. No se necesitan cambios en Supabase, migraciones SQL ni despliegues de Edge Functions.
+
+## Estabilidad del desplazamiento al leer cartas en móvil v61 (29 de noviembre de 2026)
+
+Se eliminan dos cambios de DOM que podían producir pequeños saltos durante la lectura: el recibo «Leída el…» ya no reconstruye todo el papel y el observador de imágenes ya no retira la URL privada ni vuelve a poner el marco en estado de carga al salir del viewport. Las imágenes conservan su tamaño una vez decodificadas; la carga diferida inicial se mantiene y se promueve a eager cuando la imagen se aproxima al área visible. El desplazamiento manual no se bloquea ni se fuerza a una posición determinada.
+
+Las pruebas de regresión verifican que marcar una carta como leída solo actualice el texto del estado de entrega y que el observador no desmonte imágenes ya cargadas. No se requieren cambios en Supabase, migraciones SQL ni despliegues de Edge Functions.

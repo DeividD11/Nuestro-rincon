@@ -290,13 +290,17 @@ test('el remitente puede abrir una carta enviada o respuesta propia en modo de e
 });
 
 
-test('v49 las imágenes se descargan del viewport y se restauran al volver, sin efectos de movimiento', async () => {
+test('v49 las miniaturas de listas pueden liberar memoria, pero el papel conserva imágenes para evitar saltos', async () => {
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   const css = await read('../assets/css/correspondence.css');
   assert.match(events, /letterStampPreviewObserver = new IntersectionObserver/);
   assert.match(events, /stamp\.dataset\.suspendedSrc = source/);
-  assert.match(events, /image\.dataset\.suspendedSrc = source/);
-  assert.match(events, /image\.src = suspended/);
+  assert.match(events, /restored\.src = suspended/);
+  const start = events.indexOf('  observeLetterBodyImages() {');
+  const end = events.indexOf('\n  async drainLetterStampPreviewQueue()', start);
+  const bodyObserver = events.slice(start, end);
+  assert.match(bodyObserver, /this\.letterBodyImageObserver\.unobserve\(image\)/);
+  assert.doesNotMatch(bodyObserver, /suspendedSrc|removeAttribute\(['"]src['"]\)/);
   assert.match(css, /v49: imágenes estáticas/);
   const releaseOverrides = css.slice(css.indexOf('v49: imágenes estáticas'));
   assert.match(releaseOverrides, /animation:\s*none !important/);

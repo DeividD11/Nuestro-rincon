@@ -81,7 +81,7 @@ test('el tema claro usa superficies cálidas, sin fondos blancos puros, y conser
 
 test('el tema claro mantiene diferenciación tonal sin alterar las dimensiones de las tarjetas y los sellos', async () => {
   const themeCss = await readSource('../assets/css/theme-light-polish.css');
-  assert.match(themeCss, /\.notification-type-icon\s*\{[\s\S]*?width:\s*46px/);
+  assert.match(themeCss, /\.notification-item > \.notification-type-icon\s*\{[\s\S]*?width:\s*42px/);
   assert.match(themeCss, /\.letter-stamp:not\(\.has-image\)/);
   assert.match(themeCss, /border:\s*1px solid var\(--line\)/);
   assert.match(themeCss, /--shadow-card:/);
