@@ -181,7 +181,8 @@ test('Web Push está preparado pero no se activa antes de configurar y desplegar
   assert.match(lettersApi, /EdgeRuntime\?\.waitUntil|waitUntil: \(promise: Promise<unknown>\) => void/);
   assert.match(lettersApi, /Tienes una nueva carta/);
   assert.match(authApi, /recover-with-code[\s\S]{0,1800}push_subscriptions/);
-  assert.match(realtime, /No se abre un canal público como atajo/);
+  assert.match(realtime, /El canal Broadcast es público en el sentido del transporte Realtime/);
+  assert.match(realtime, /No debe describirse como un canal privado con RLS/);
 });
 
 

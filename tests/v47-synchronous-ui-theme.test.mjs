@@ -187,7 +187,7 @@ test('las preferencias comunican que el tema es una vista previa hasta guardar',
   assert.match(draft, /beginActionToast\('Preparando y subiendo la imagen/);
   assert.match(draft, /feedback\.success\('La imagen se subió y ya está visible/);
   assert.match(draft, /beginActionToast\('Guardando el borrador/);
-  assert.match(letters, /beginActionToast\('Enviando tu carta/);
+  assert.match(letters, /beginActionToast\('Preparando la entrega de tu carta/);
   assert.match(clicks, /beginActionToast\(next \? 'Añadiendo la carta a Favoritos/);
   assert.match(clicks, /beginActionToast\('Revocando las demás sesiones/);
   assert.match(submit, /'profile-form': 'Actualizando tu nombre/);

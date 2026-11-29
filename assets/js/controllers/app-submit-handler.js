@@ -27,13 +27,15 @@ let actionFeedback = actionFeedbackMessages[form.id] ? beginActionToast(actionFe
 try {
   if (form.id === 'login-form') {
     await this.session.login(data.identifier, data.password);
+    actionFeedback?.update('Acceso verificado. Preparando tu espacio privado…');
     this.resetPrivateSessionState(this.session.user);
     this.applyTheme(this.readCachedTheme() || 'system');
     this.loadPreferencesInBackground();
+    actionFeedback?.update('Cargando tus cartas y sincronizando notificaciones…');
     await this.openRoute('home');
     this.startNotificationPolling();
     this.startSessionRefreshPolling();
-    actionFeedback?.success('Sesión iniciada correctamente.');
+    actionFeedback?.success('Sesión iniciada. Tu rincón ya está actualizado.');
   } else if (form.id === 'register-form') {
     const pending = this.getRegistrationRecoveryHandoff(data);
     const registrationCodes = Array.isArray(pending.recoveryCodes) ? pending.recoveryCodes : [pending.recoveryCode];

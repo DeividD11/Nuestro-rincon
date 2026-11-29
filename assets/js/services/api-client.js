@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
-const RETRYABLE_READ_ACTIONS = new Set(['dashboard', 'list', 'get', 'notifications', 'settings:get', 'sessions']);
+const RETRYABLE_READ_ACTIONS = new Set(['dashboard', 'list', 'get', 'notifications', 'notifications:realtime', 'settings:get', 'sessions', 'media:sign-letter-thumbnails']);
 
 export class ApiClient {
   constructor(sessionService) {

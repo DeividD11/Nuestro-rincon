@@ -42,7 +42,7 @@ test('el sello solo termina el estado de carga después de decodificar la miniat
   assert.match(events, /fallbackLetterStampImage\(image, stamp\)/);
   assert.match(events, /optimized: false/);
   assert.match(events, /stamp\.classList\.remove\('is-loading', 'is-pending-source'\)/);
-  assert.match(events, /image\.fetchPriority = 'low'/);
+  assert.match(events, /image\.fetchPriority = stamp\.dataset\.previewVisible === 'true' \? 'auto' : 'low'/);
   assert.match(events, /image\.loading = 'lazy'/);
 });
 

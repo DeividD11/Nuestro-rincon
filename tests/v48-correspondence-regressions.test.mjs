@@ -315,7 +315,7 @@ test('v49 retirar una creación enviada del autor la devuelve a Borradores y la 
   assert.match(draft, /withdrawToDraft[\s\S]*repository\.moveToTrash\(letterId\)/);
   assert.match(draft, /'withdrawn', 'already_draft'/);
   assert.match(draft, /openRoute\('drafts', true, \{ focus: true, skipHistory: true \}\)/);
-  assert.match(edge, /rpc\('withdraw_sent_letter_to_draft'/);
+  assert.match(edge, /rpc(?:<Record<string, unknown>>)?\('withdraw_sent_letter_to_draft'/);
   assert.match(edge, /letter\.sender_id === userId && !ownState\?\.trashed_at/);
   assert.match(migration, /create or replace function public\.withdraw_sent_letter_to_draft/);
   assert.match(migration, /p_user_id = v_letter\.sender_id/);

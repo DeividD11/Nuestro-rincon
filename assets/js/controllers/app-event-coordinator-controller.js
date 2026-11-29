@@ -252,7 +252,8 @@ export class AppEventCoordinatorController {
       if (suspendedSource) {
         const restored = document.createElement('img');
         restored.alt = ''; restored.width = 96; restored.height = 96;
-        restored.loading = 'eager'; restored.decoding = 'async'; restored.fetchPriority = 'low';
+        restored.loading = 'eager'; restored.decoding = 'async';
+        restored.fetchPriority = stamp.dataset.previewVisible === 'true' ? 'auto' : 'low';
         restored.referrerPolicy = 'no-referrer';
         stamp.append(restored);
         stamp.classList.add('has-image', 'is-loading');
@@ -311,7 +312,7 @@ export class AppEventCoordinatorController {
       image.height = 96;
       image.loading = 'lazy';
       image.decoding = 'async';
-      image.fetchPriority = 'low';
+      image.fetchPriority = stamp.dataset.previewVisible === 'true' ? 'auto' : 'low';
       image.referrerPolicy = 'no-referrer';
       stamp.append(image);
       image.src = source;
@@ -344,7 +345,7 @@ export class AppEventCoordinatorController {
             stamp.classList.add('has-image', 'is-loading', 'is-pending-source');
           }
           this.drainLetterStampPreviewQueue();
-        }, { root: null, rootMargin: '120px 0px', threshold: 0.01 });
+        }, { root: null, rootMargin: '420px 0px', threshold: 0.01 });
       }
       for (const stamp of stamps) {
         if (stamp.dataset.previewObserved === 'true') continue;
@@ -406,7 +407,44 @@ export class AppEventCoordinatorController {
     try {
       this.letterStampPreviewQueue ||= [];
       while (this.letterStampPreviewQueue.length) {
-        const batch = this.letterStampPreviewQueue.splice(0, 4);
+        const batch = this.letterStampPreviewQueue.splice(0, 12);
+        // Una sola llamada firma varias miniaturas cercanas al viewport. Se
+        // conservan las validaciones por carta y el fallback individual anterior.
+        if (typeof this.repository?.signLetterThumbnails === 'function') {
+          const pattern = /^letters\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i;
+          const requests = [];
+          for (const task of batch) {
+            const stamp = task.stamp;
+            if (!stamp?.isConnected || stamp.dataset.previewRequested === 'true' || stamp.querySelector('img') || stamp.dataset.suspendedSrc) continue;
+            const letterId = String(stamp.dataset.letterId || '');
+            const path = String(stamp.dataset.imagePath || '');
+            const match = path.match(pattern);
+            const allowedBaseIds = [letterId, String(stamp.dataset.replyToLetterId || '')].filter(Boolean);
+            const senderId = String(stamp.dataset.senderId || '');
+            if (!match || !allowedBaseIds.includes(match[1]) || (senderId && match[2] !== senderId)) continue;
+            const key = `${letterId}:${path}`;
+            const cached = this.letterStampPreviewCache?.get(key);
+            if (!cached || cached.expiresAt <= Date.now()) requests.push({ letterId, path, key });
+          }
+          if (requests.length) {
+            try {
+              const result = await this.repository.signLetterThumbnails(requests.map(({ letterId, path }) => ({ letterId, path })));
+              const byKey = new Map((Array.isArray(result?.items) ? result.items : []).map(item => [`${item.letterId}:${item.path}`, String(item.signedUrl || '')]));
+              for (const request of requests) {
+                const source = byKey.get(request.key) || '';
+                let safeSource = '';
+                try {
+                  const url = new URL(source);
+                  const expectedOrigin = new URL(APP_CONFIG.supabaseUrl).origin;
+                  if (url.protocol === 'https:' && url.origin === expectedOrigin
+                    && (url.pathname.startsWith('/storage/v1/render/image/sign/private-media/')
+                      || url.pathname.startsWith('/storage/v1/object/sign/private-media/'))) safeSource = url.href;
+                } catch { /* Se deja que el firmador individual intente como respaldo. */ }
+                if (safeSource) this.letterStampPreviewCache.set(request.key, { expiresAt: Date.now() + 22 * 60 * 60 * 1000, promise: Promise.resolve(safeSource) });
+              }
+            } catch { /* El fallback por tarjeta mantiene la compatibilidad con errores o despliegues antiguos. */ }
+          }
+        }
         await Promise.all(batch.map(async task => {
           try { await task.hydrate(task.stamp); }
           finally { task.stamp.dataset.previewQueued = 'false'; }

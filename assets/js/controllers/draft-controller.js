@@ -186,18 +186,23 @@ export class DraftController {
 
       try {
         if (!editor.parentLetterId && !editor.letterId) {
+          feedback.update('Guardando el borrador antes de adjuntar la imagen…');
           await this.saveDraft(true);
           if (!this.state.editor?.letterId) throw new Error('No se pudo preparar el borrador en el servidor. Conservamos la copia local; vuelve a intentarlo.');
         }
+        feedback.update('Comprimiendo y optimizando la imagen…');
         const { prepareImageFile } = await import('../services/image-processing.js');
         const processed = await prepareImageFile(file, { maxDimension: 1600, maxBytes: 3 * 1024 * 1024 });
         const target = this.state.editor || editor;
+        feedback.update('Preparando una carga privada y segura…');
         const media = await this.repository.prepareMediaUpload({
           kind: 'letter-image', letterId: target.letterId || null,
           parentLetterId: target.parentLetterId || null,
           mimeType: processed.type, fileSize: processed.size
         });
+        feedback.update('Subiendo la imagen a tu espacio privado…');
         await uploadPrivateMedia(media.uploadUrl, processed);
+        feedback.update('La imagen ya se subió. Preparando su vista previa…');
         const signed = await this.repository.signLetterImage({
           letterId: target.letterId || null, parentLetterId: target.parentLetterId || null, path: media.path
         });
@@ -228,6 +233,7 @@ export class DraftController {
         }
         // Asignar src después de insertar el nodo permite que los listeners
         // delegados reciban load/error y retiren el estado de carga correctamente.
+        feedback.update('Casi listo: cargando y verificando la imagen…');
         image.src = signed.signedUrl;
         try {
           if (typeof image.decode === 'function') await image.decode();

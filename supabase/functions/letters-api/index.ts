@@ -2,7 +2,8 @@ import { sendNotification, setVapidDetails } from 'web-push';
 import { createPrivateUploadUrl, createPrivateReadUrl, createPrivateThumbnailUrl, createPrivateDisplayUrl, createPrivateAvatarUrl, privateObjectExists, deletePrivateObject } from '../_shared/storage.ts';
 import {
   corsHeaders, dbRequest, errorStatus, jsonResponse, nowIso, patchRows,
-  readJson, requireSession, rpc, sanitizeRichHtml, selectOne, selectCursorPageRows, selectRows, sha256Hex
+  readJson, requireSession, rpc, sanitizeRichHtml, selectOne, selectCursorPageRows, selectRows, sha256Hex,
+  hmacSha256Hex, broadcastPublicRealtime
 } from '../_shared/core.ts';
 
 const LETTER_FIELDS = 'id,thread_id,sender_id,recipient_id,reply_to_letter_id,title,body,status,revision,created_at,updated_at,sent_at,content_purged_at,creation_request_id';
@@ -47,9 +48,39 @@ function actionRateGroup(action: string): 'letter_list' | 'read' | 'write' | 'se
   // URL firmada tras validar sesión, propietario y pertenencia al hilo. No
   // escriben datos; deben compartir el límite de lectura para que una lista
   // extensa de cartas o notificaciones no agote el cupo de operaciones críticas.
-  if (['dashboard', 'get', 'notifications', 'notification:read', 'settings:get', 'push:config', 'sessions', 'media:sign-letter-image', 'media:sign-letter-thumbnail'].includes(action)) return 'read';
+  if (['dashboard', 'get', 'notifications', 'notifications:realtime', 'notification:read', 'settings:get', 'push:config', 'sessions', 'media:sign-letter-image', 'media:sign-letter-thumbnail', 'media:sign-letter-thumbnails'].includes(action)) return 'read';
   if (['purge', 'purge:bulk', 'draft:trash:bulk', 'media:cleanup-pending', 'session:revoke', 'sessions:revoke-others', 'media:prepare-upload', 'push:subscribe', 'push:unsubscribe', 'profile:avatar:set', 'profile:avatar:remove'].includes(action)) return 'security';
   return 'write';
+}
+
+function addNotificationRefreshTargets(targets: Set<string>, ...userIds: unknown[]): void {
+  for (const value of userIds) {
+    const id = String(value || '');
+    if (/^[0-9a-f-]{36}$/i.test(id)) targets.add(id);
+  }
+}
+
+async function publishNotificationChanges(userIds: Iterable<string>): Promise<void> {
+  const unique = [...new Set(userIds)].filter(id => /^[0-9a-f-]{36}$/i.test(id));
+  const now = nowIso();
+  await Promise.all(unique.map(async userId => {
+    // El tema está aislado por sesión, no solo por usuario. Una sesión revocada
+    // o expirada deja de recibir publicaciones aunque conserve un socket abierto.
+    const sessions = await selectRows<Record<string, unknown>>('user_sessions', {
+      select: 'id', user_id: `eq.${userId}`, revoked_at: 'is.null',
+      idle_expires_at: `gt.${now}`, absolute_expires_at: `gt.${now}`,
+      order: 'last_seen_at.desc', limit: '30'
+    });
+    await Promise.all(sessions.map(async session => {
+      const sessionId = String(session.id || '');
+      if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return;
+      const signature = await hmacSha256Hex(`nuestro-rincon:notifications:v1:${userId}:${sessionId}`);
+      const topic = `nr-notifications-v1-${signature}`;
+      // El canal público funciona como capacidad aleatoria de una sesión activa.
+      // No transporta IDs de cartas, nombres, asuntos ni contenido privado.
+      await broadcastPublicRealtime(topic, 'notifications_changed', { version: 1, at: nowIso() });
+    }));
+  }));
 }
 
 async function dispatchPushForLetter(letterId: string | null, recipientId: string | null) {
@@ -552,9 +583,16 @@ async function processPendingPrivateMediaCleanup(limit = 8): Promise<{ processed
   return { processed: jobs.length, deleted, retries };
 }
 
-async function handleAction(action: string, body: Record<string, unknown>, session: Awaited<ReturnType<typeof requireSession>>) {
+async function handleAction(
+  action: string, body: Record<string, unknown>, session: Awaited<ReturnType<typeof requireSession>>,
+  notificationTargets: Set<string> = new Set()
+) {
   const userId = session.userId;
   switch (action) {
+    case 'notifications:realtime': {
+      const signature = await hmacSha256Hex(`nuestro-rincon:notifications:v1:${userId}:${session.sessionId}`);
+      return { topic: `nr-notifications-v1-${signature}`, protocolVersion: '1.0.0' };
+    }
     case 'dashboard': {
       const [inbox, sent, drafts] = await Promise.all([
         fetchLetterList(userId, 'inbox', '', 0, 5),
@@ -641,6 +679,7 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
         p_expected_revision: Number(body.expectedRevision || 1)
       });
       if (result?.status === 'saved' && result?.unchanged !== true) {
+        addNotificationRefreshTargets(notificationTargets, userId, letter.recipient_id);
         try { await processPendingPrivateMediaCleanup(8); }
         catch (error) { console.error('media cleanup deferred after sent edit', errorStatus(error).code); }
       }
@@ -653,7 +692,11 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
         select: 'trashed_at', letter_id: `eq.${letter.id}`, user_id: `eq.${userId}`
       });
       if (state?.trashed_at) return { status: 'discarded', letterId: letter.id };
-      return rpc('send_letter_draft', { p_sender_id: userId, p_letter_id: letter.id, p_expected_revision: Number(body.expectedRevision || 1) });
+      const result = await rpc<Record<string, unknown>>('send_letter_draft', { p_sender_id: userId, p_letter_id: letter.id, p_expected_revision: Number(body.expectedRevision || 1) });
+      if (['sent', 'already_sent'].includes(String(result?.status))) {
+        addNotificationRefreshTargets(notificationTargets, userId, letter.recipient_id);
+      }
+      return result;
     }
     case 'reply': {
       const parent = await checkedLetter(String(body.parentLetterId || ''), userId);
@@ -661,14 +704,19 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
       const html = sanitizeRichHtml(body.body);
       await validateLetterImages(html, String(parent.id), userId);
       if (!stripTags(html).trim()) throw new Error('INVALID_INPUT');
-      return rpc('create_letter_reply', { p_actor_id: userId, p_parent_letter_id: parent.id, p_creation_request_id: String(body.creationRequestId || crypto.randomUUID()), p_title: String(body.title || '').slice(0,180), p_body: html });
+      const result = await rpc<Record<string, unknown>>('create_letter_reply', { p_actor_id: userId, p_parent_letter_id: parent.id, p_creation_request_id: String(body.creationRequestId || crypto.randomUUID()), p_title: String(body.title || '').slice(0,180), p_body: html });
+      if (String(result?.status) === 'created') addNotificationRefreshTargets(notificationTargets, userId, parent.sender_id);
+      return result;
     }
     case 'read': {
       const threadId = String(body.threadId || '');
       if (!/^[0-9a-f-]{36}$/i.test(threadId)) throw new Error('INVALID_INPUT');
       const thread = await selectOne<Record<string,unknown>>('letter_threads', { select: 'id,participant_a_id,participant_b_id', id: `eq.${threadId}` });
       if (!thread || ![thread.participant_a_id, thread.participant_b_id].includes(userId)) throw new Error('LETTER_NOT_FOUND');
-      return rpc('mark_thread_letters_read', { p_user_id: userId, p_thread_id: threadId });
+      const result = await rpc('mark_thread_letters_read', { p_user_id: userId, p_thread_id: threadId });
+      const otherParticipant = String(thread.participant_a_id) === userId ? thread.participant_b_id : thread.participant_a_id;
+      addNotificationRefreshTargets(notificationTargets, otherParticipant);
+      return result;
     }
     case 'favorite': {
       const letter = await checkedLetter(String(body.letterId || ''), userId);
@@ -686,10 +734,13 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
       // Al descartar una creación enviada por su autor, se retira del hilo
       // compartido y vuelve a Borradores. Si ya estaba en Papelera, conserva
       // la acción idempotente de Papelera y permite la eliminación definitiva.
-      if (letter.status === 'sent' && letter.sender_id === userId && !ownState?.trashed_at) {
-        return rpc('withdraw_sent_letter_to_draft', { p_user_id: userId, p_letter_id: letter.id });
+      const result = letter.status === 'sent' && letter.sender_id === userId && !ownState?.trashed_at
+        ? await rpc<Record<string, unknown>>('withdraw_sent_letter_to_draft', { p_user_id: userId, p_letter_id: letter.id })
+        : await rpc<Record<string, unknown>>('move_letter_to_trash', { p_user_id: userId, p_letter_id: letter.id });
+      if (!['failed', 'not_found'].includes(String(result?.status))) {
+        addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
       }
-      return rpc('move_letter_to_trash', { p_user_id: userId, p_letter_id: letter.id });
+      return result;
     }
     case 'draft:trash:bulk': {
       const rawIds = body.letterIds;
@@ -717,7 +768,9 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
     }
     case 'restore': {
       const letter = await checkedLetter(String(body.letterId || ''), userId);
-      return rpc('restore_letter_from_trash', { p_user_id: userId, p_letter_id: letter.id });
+      const result = await rpc<Record<string, unknown>>('restore_letter_from_trash', { p_user_id: userId, p_letter_id: letter.id });
+      if (!['failed', 'not_found'].includes(String(result?.status))) addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
+      return result;
     }
     case 'purge:bulk': {
       const rawIds = body.letterIds;
@@ -733,6 +786,9 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
             p_user_id: userId, p_letter_id: letter.id
           });
           const status = String(result?.status || 'failed');
+          if (['purged', 'already_purged', 'pending_other_participant', 'already_confirmed_waiting'].includes(status)) {
+            addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
+          }
           if (status === 'purged' || status === 'already_purged') hasPurged = true;
           items.push({
             letterId, status,
@@ -763,6 +819,9 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
     case 'purge': {
       const letter = await checkedLetter(String(body.letterId || ''), userId);
       const result = await rpc<Record<string, unknown>>('confirm_letter_permanent_deletion', { p_user_id: userId, p_letter_id: letter.id });
+      if (['purged', 'already_purged', 'pending_other_participant', 'already_confirmed_waiting'].includes(String(result?.status))) {
+        addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
+      }
       if (result?.status === 'purged') {
         try {
           const mediaCleanup = await processPendingPrivateMediaCleanup(12);
@@ -821,6 +880,7 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
       const id = String(body.notificationId || '');
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('INVALID_INPUT');
       await patchRows('notifications', { id: `eq.${id}`, user_id: `eq.${userId}`, read_at: 'is.null' }, { read_at: nowIso() });
+      addNotificationRefreshTargets(notificationTargets, userId);
       return { status: 'read' };
     }
     case 'push:config': {
@@ -903,6 +963,45 @@ async function handleAction(action: string, body: Record<string, unknown>, sessi
       }
       if (!(await privateObjectExists(path))) throw new Error('MEDIA_OBJECT_NOT_FOUND');
       return { signedUrl: await createPrivateReadUrl(path, 86400) };
+    }
+    case 'media:sign-letter-thumbnails': {
+      const rawItems = body.items;
+      if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 16) throw new Error('INVALID_INPUT');
+      const requested = [...new Map(rawItems.filter(isRecord).map(item => {
+        const value = { letterId: String(item.letterId || ''), path: String(item.path || '') };
+        return [`${value.letterId}:${value.path}`, value] as const;
+      })).values()];
+      if (requested.some(item => !/^[0-9a-f-]{36}$/i.test(item.letterId) || !LETTER_MEDIA_PATH.test(item.path))) {
+        throw new Error('INVALID_INPUT');
+      }
+      const letterIds = [...new Set(requested.map(item => item.letterId))];
+      const letters = await selectRows<Record<string, unknown>>('letters', {
+        select: 'id,sender_id,recipient_id,reply_to_letter_id,status,content_purged_at',
+        id: `in.(${letterIds.join(',')})`,
+        or: `(sender_id.eq.${userId},recipient_id.eq.${userId})`,
+        limit: String(letterIds.length)
+      });
+      const byId = new Map(letters.map(letter => [String(letter.id), letter]));
+      const items = await Promise.all(requested.map(async item => {
+        const letter = byId.get(item.letterId);
+        const match = item.path.match(LETTER_MEDIA_PATH);
+        const allowedBaseIds = letter
+          ? [String(letter.id), String(letter.reply_to_letter_id || '')].filter(Boolean)
+          : [];
+        const allowed = Boolean(letter && match && allowedBaseIds.includes(match[1])
+          && match[2] === String(letter.sender_id) && !letter.content_purged_at
+          && ['sent', 'draft'].includes(String(letter.status))
+          && [String(letter.sender_id), String(letter.recipient_id)].includes(userId));
+        if (!allowed) return { letterId: item.letterId, path: item.path, signedUrl: null };
+        try {
+          if (!(await privateObjectExists(item.path))) return { letterId: item.letterId, path: item.path, signedUrl: null };
+          const signedUrl = await createPrivateThumbnailUrl(item.path, 86400);
+          return { letterId: item.letterId, path: item.path, signedUrl };
+        } catch {
+          return { letterId: item.letterId, path: item.path, signedUrl: null };
+        }
+      }));
+      return { items };
     }
     case 'media:sign-letter-thumbnail': {
       const path = String(body.path || '');
@@ -1038,7 +1137,9 @@ Deno.serve(async (req: Request) => {
       headers.set('Retry-After', String(retryAfter));
       return jsonResponse(req, { ok: false, code: 'RATE_LIMITED', retryAfterSeconds: retryAfter, message: 'Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.' }, 429, headers);
     }
-    const result = await handleAction(action, body, session);
+    const notificationTargets = new Set<string>();
+    const result = await handleAction(action, body, session, notificationTargets);
+    const backgroundTasks: Promise<unknown>[] = [];
     if ((action === 'draft:send' || action === 'reply') && isRecord(result) && isRecord(result.letter)) {
       const successfulSend = action === 'draft:send'
         ? ['sent', 'already_sent'].includes(String(result.status))
@@ -1049,12 +1150,21 @@ Deno.serve(async (req: Request) => {
         const pushTask = dispatchPushForLetter(letterId, recipientId).catch(error => {
           console.error('push dispatch failed', errorStatus(error).code);
         });
-        const edgeRuntime = (globalThis as typeof globalThis & {
-          EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void };
-        }).EdgeRuntime;
-        if (typeof edgeRuntime?.waitUntil === 'function') edgeRuntime.waitUntil(pushTask);
-        else await pushTask;
+        backgroundTasks.push(pushTask);
       }
+    }
+    if (notificationTargets.size) {
+      const realtimeTask = publishNotificationChanges(notificationTargets).catch(error => {
+        const diagnostic = error instanceof Error ? error.message.split(':')[0] : 'REALTIME_BROADCAST_FAILED';
+        console.error('notification realtime broadcast failed', /^[A-Z0-9_-]{1,80}$/i.test(diagnostic) ? diagnostic : 'REALTIME_BROADCAST_FAILED');
+      });
+      backgroundTasks.push(realtimeTask);
+    }
+    if (backgroundTasks.length) {
+      const edgeRuntime = (globalThis as typeof globalThis & { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
+      const task = Promise.allSettled(backgroundTasks);
+      if (typeof edgeRuntime?.waitUntil === 'function') edgeRuntime.waitUntil(task);
+      else await task;
     }
     return jsonResponse(req, { ok: true, ...((result && typeof result === 'object' && !Array.isArray(result)) ? result as Record<string,unknown> : { result }) }, 200, headers);
   } catch (error) {

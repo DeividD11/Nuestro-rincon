@@ -6,7 +6,9 @@
   <meta name="theme-color" content="#f4eee5">
   <meta name="description" content="Nuestro Rincón: un espacio privado para conservar cartas y recuerdos compartidos.">
   <meta name="color-scheme" content="light dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiqbmuubpbmxqvtkcdhq.supabase.co; connect-src 'self' https://*.supabase.co; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiqbmuubpbmxqvtkcdhq.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <link rel="preconnect" href="https://tiqbmuubpbmxqvtkcdhq.supabase.co" crossorigin>
+  <link rel="dns-prefetch" href="https://tiqbmuubpbmxqvtkcdhq.supabase.co">
   <title>Nuestro Rincón — Correspondencia privada</title>
   <link rel="icon" href="./assets/icons/mark.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -22,6 +24,8 @@
   <link rel="stylesheet" href="./assets/css/recovery.css">
   <link rel="stylesheet" href="./assets/css/theme-transition.css">
   <link rel="stylesheet" href="./assets/css/theme-light-polish.css">
+  <link rel="stylesheet" href="./assets/css/password-visibility.css">
+  <link rel="stylesheet" href="./assets/css/ux-performance.css">
 </head>
 <body>
   <div id="app" class="app-root">

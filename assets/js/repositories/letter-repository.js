@@ -17,6 +17,7 @@ export class LetterRepository {
   purge(letterId) { return this.api.letters('purge', { letterId }); }
   purgeMany(letterIds) { return this.api.letters('purge:bulk', { letterIds }); }
   notifications(cursor = null, limit = 30) { return this.api.letters('notifications', { cursor, limit }); }
+  notificationRealtime() { return this.api.letters('notifications:realtime'); }
   markNotificationRead(notificationId) { return this.api.letters('notification:read', { notificationId }); }
   settings() { return this.api.letters('settings:get'); }
   saveSettings(settings) { return this.api.letters('settings:update', settings); }
@@ -26,6 +27,7 @@ export class LetterRepository {
   prepareMediaUpload(data) { return this.api.letters('media:prepare-upload', data); }
   signLetterImage(data) { return this.api.letters('media:sign-letter-image', data); }
   signLetterThumbnail(data) { return this.api.letters('media:sign-letter-thumbnail', data); }
+  signLetterThumbnails(items) { return this.api.letters('media:sign-letter-thumbnails', { items }); }
   setAvatar(path) { return this.api.letters('profile:avatar:set', { path }); }
   removeAvatar() { return this.api.letters('profile:avatar:remove'); }
   pushConfig() { return this.api.letters('push:config'); }

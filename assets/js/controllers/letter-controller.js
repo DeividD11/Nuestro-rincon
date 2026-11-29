@@ -354,18 +354,23 @@ export class LetterController {
     async confirmSend() {
       const editor = { ...this.state.editor, ...this.readEditorFromDom() };
       const title = editor.title.trim() || 'Sin título';
-      const feedback = beginActionToast('Enviando tu carta…');
+      const feedback = beginActionToast('Preparando la entrega de tu carta…');
       let result;
       try {
       if (editor.parentLetterId) {
+        feedback.update('Entregando tu respuesta y notificando a la otra persona…');
         result = await this.repository.reply({ parentLetterId: editor.parentLetterId, creationRequestId: editor.creationRequestId || crypto.randomUUID(), title, body: editor.body });
         if (result.status !== 'created') throw new Error('No se pudo enviar la respuesta.');
         await deleteLocalDraft(this.localDraftKey);
         this.localDraftKey = this.localDraftKeyFor(`new:${crypto.randomUUID()}`);
       } else {
-        if (!editor.letterId) await this.saveDraft(true);
+        if (!editor.letterId) {
+          feedback.update('Sincronizando el borrador con el servidor…');
+          await this.saveDraft(true);
+        }
         const current = this.state.editor;
         if (!current?.letterId || current.localOnly || current.conflict) throw new Error('El borrador no está sincronizado. No se envió la versión del servidor.');
+        feedback.update('Verificando la versión guardada y entregando tu carta…');
         result = await this.repository.sendDraft({ letterId: current.letterId, expectedRevision: current.revision || 1 });
         if (result.status === 'recipient_unavailable') throw new Error('Tu borrador está guardado, pero la segunda cuenta todavía no está creada. Cuando tu esposa se registre podrás enviarlo.');
         if (result.status !== 'sent' && result.status !== 'already_sent') throw new Error('No se pudo enviar la carta.');
@@ -373,11 +378,12 @@ export class LetterController {
         try { localStorage.removeItem(this.emergencyDraftStorageKey()); } catch {}
         this.localDraftKey = null;
       }
+      feedback.update('El servidor confirmó la entrega. Actualizando tus cartas enviadas…');
       this.closeModal();
       this.state.editor = null;
       this.invalidateRouteCache();
-      feedback.success('Tu carta se envió correctamente.');
       await this.openRoute('sent', true, { focus: true, skipHistory: true });
+      feedback.success('Tu carta se envió y la carpeta Enviadas ya está actualizada.');
       } catch (error) {
         feedback.error(error.message || 'No se pudo enviar tu carta.');
         error.actionFeedbackShown = true;
@@ -464,7 +470,9 @@ export class LetterController {
       this.state.editor = { ...editor, saving: true };
       const storageKey = this.localDraftKey || this.localDraftKeyFor(`edit-sent:${editor.letterId}`);
       try {
+        feedback.update('Conservando una copia local de tus cambios…');
         await putLocalDraft({ key: storageKey, ...editor, editingSent: true, localOnly: true, pendingSync: false, savedAt: new Date().toISOString() });
+        feedback.update('Enviando los cambios al servidor y comprobando la versión…');
         const result = await this.repository.editSent({
           letterId: editor.letterId,
           title: String(editor.title || '').trim() || 'Sin título',
@@ -478,10 +486,11 @@ export class LetterController {
         await deleteLocalDraft(storageKey);
         this.state.editor = null;
         this.invalidateRouteCache();
-        feedback.success('Los cambios de tu carta se guardaron correctamente.');
+        feedback.update('Cambios confirmados. Actualizando la carta…');
         const previous = this.navigationHistory?.at?.(-1);
         if (previous?.route === 'letter' && String(previous.letterId) === String(editor.letterId)) this.navigationHistory.pop();
         await this.openLetter(editor.letterId, true, null, { skipHistory: true });
+        feedback.success('Los cambios de tu carta se guardaron correctamente.');
         return result;
       } catch (error) {
         this.state.editor = { ...editor, saving: false, saved: false, localOnly: true };

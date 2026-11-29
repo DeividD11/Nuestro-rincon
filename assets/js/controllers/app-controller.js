@@ -36,6 +36,9 @@ export class AppController {
     this.discardedLocalDraftKeys = new Set();
     this._bulkPurgingTrash = false;
     this.notificationPoller = null;
+    this.notificationRealtime = null;
+    this._notificationRefreshInFlight = null;
+    this._notificationRefreshRequested = false;
     this.sessionPoller = null;
     this._sessionRevokedWhileRecoveryPending = false;
     this.setupSessionLifecycle();

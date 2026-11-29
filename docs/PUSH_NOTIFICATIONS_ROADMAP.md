@@ -34,7 +34,7 @@ En `letters-api` la librería `web-push@4.0.0` envía el mensaje cifrado por Web
 
 ## Realtime dentro de la página
 
-La notificación dentro de una pestaña sigue usando `AdaptivePoller` (30 s activo, 2 min en reposo). No se activa Supabase Realtime porque las sesiones actuales son tokens opacos, no JWT verificables por `realtime.messages`. No se crea ningún canal público como alternativa. Lee [`REALTIME_AUTH_BRIDGE.md`](REALTIME_AUTH_BRIDGE.md) para el puente OIDC/JWKS asimétrico requerido para Realtime privado.
+La notificación dentro de una pestaña usa Broadcast Realtime para avisar cambios con baja latencia. El canal público es una capacidad HMAC diferente por sesión y transporta únicamente una señal genérica de invalidación; la lectura de notificaciones permanece protegida por la sesión opaca y `letters-api`. No es un canal privado basado en RLS. `AdaptivePoller` se mantiene como respaldo a 30 s activo y 2 min en reposo, pero omite las lecturas cuando Realtime está conectado. Para entornos que exijan confidencialidad incluso del metadato temporal, consulta [`REALTIME_AUTH_BRIDGE.md`](REALTIME_AUTH_BRIDGE.md) y utiliza un puente OIDC/JWKS para canales privados.
 
 ## Criterios pendientes antes de activar
 

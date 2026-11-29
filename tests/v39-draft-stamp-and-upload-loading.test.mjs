@@ -30,13 +30,15 @@ test('las miniaturas pendientes se firman mediante el endpoint autenticado y se 
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   const repository = await read('../assets/js/repositories/letter-repository.js');
   const api = await read('../supabase/functions/letters-api/index.ts');
-  assert.match(events, /this\.repository\.signLetterThumbnail\(payload\)/);
+  assert.match(events, /this\.repository\.signLetterThumbnails\(requests\.map/);
+  assert.match(events, /this\.letterStampPreviewQueue\.splice\(0, 12\)/);
+  assert.match(repository, /signLetterThumbnails\(items\) \{ return this\.api\.letters\('media:sign-letter-thumbnails'/);
   assert.match(events, /url\.origin !== expectedOrigin/);
   assert.match(events, /url\.pathname\.startsWith\('\/storage\/v1\/render\/image\/sign\/private-media\/'\)/);
   assert.match(events, /rootMargin: '120px 0px'/);
-  assert.match(events, /this\.letterStampPreviewQueue\.splice\(0, 4\)/);
+  assert.match(events, /this\.repository\.signLetterThumbnail\(payload\)/);
   assert.match(repository, /signLetterThumbnail\(data\) \{ return this\.api\.letters\('media:sign-letter-thumbnail', data\); \}/);
-  assert.match(api, /case 'media:sign-letter-thumbnail':/);
+  assert.match(api, /case 'media:sign-letter-thumbnails':/);
 });
 
 test('la hidratación de miniaturas se ejecuta al renderizar listas y shell', async () => {

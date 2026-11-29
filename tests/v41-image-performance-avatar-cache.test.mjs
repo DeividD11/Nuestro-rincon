@@ -84,7 +84,7 @@ test('avatar y cuerpo de carta solicitan variantes proporcionadas al tamaño de 
   const storage = await read('../supabase/functions/_shared/storage.ts');
   const api = await read('../supabase/functions/letters-api/index.ts');
   assert.match(storage, /createPrivateAvatarUrl[\s\S]*width: 256, height: 256, resize: 'cover', quality: 78/);
-  assert.match(storage, /width: 1440, height: 1440, resize: 'contain', quality: 78/);
+  assert.match(storage, /width: 1200, height: 1200, resize: 'contain', quality: 76/);
   assert.match(api, /createPrivateAvatarUrl\(avatarPath, 86400\)/);
   assert.match(api, /createPrivateAvatarUrl\(path, 86400\)/);
   assert.match(api, /createPrivateDisplayUrl\(path, 86400\)/);

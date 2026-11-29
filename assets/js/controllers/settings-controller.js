@@ -393,10 +393,14 @@ export class SettingsController {
       });
 
       try {
+        feedback.update('Comprimiendo la foto para que cargue más rápido…');
         const { prepareImageFile } = await import('../services/image-processing.js');
         const image = await prepareImageFile(file, { maxDimension: 512, maxBytes: 512 * 1024 });
+        feedback.update('Preparando la subida privada del avatar…');
         const media = await this.repository.prepareMediaUpload({ kind: 'avatar', mimeType: image.type, fileSize: image.size });
+        feedback.update('Subiendo la imagen a tu cuenta…');
         await uploadPrivateMedia(media.uploadUrl, image);
+        feedback.update('Guardando tu nueva foto de perfil…');
         const result = await this.repository.setAvatar(media.path);
         const savedProfile = result.profile || { avatarPath: media.path, avatarUrl: null };
         const remoteUrl = savedProfile.avatarUrl || null;
@@ -407,6 +411,7 @@ export class SettingsController {
           try {
             // Precargar y decodificar la URL firmada antes de sustituir la vista
             // previa. El mensaje final llega junto con la imagen ya decodificada.
+            feedback.update('Sincronizado. Cargando la imagen privada en tus dispositivos…');
             const warmedImage = new Image();
             warmedImage.decoding = 'async';
             warmedImage.referrerPolicy = 'no-referrer';

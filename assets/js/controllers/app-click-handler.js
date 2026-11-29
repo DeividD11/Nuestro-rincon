@@ -1,5 +1,6 @@
 import { showToast, showConfirmDialog, beginActionToast } from '../utils/dom.js';
 import { readPendingRecovery } from '../services/recovery-handoff.js';
+import { togglePasswordVisibilityForControl } from '../utils/password-visibility.js';
 
 export async function handleClick(event) {
 const routeTarget = event.target.closest('[data-route]');
@@ -36,6 +37,10 @@ if (guardedActionKey) {
 }
 try {
   switch (action) {
+    case 'toggle-password-visibility': {
+      togglePasswordVisibilityForControl(this.root, actionTarget);
+      break;
+    }
     case 'enable-push-notifications': await this.enablePushNotifications(); break;
     case 'disable-push-notifications': await this.disablePushNotifications(); break;
     case 'remove-profile-avatar': {

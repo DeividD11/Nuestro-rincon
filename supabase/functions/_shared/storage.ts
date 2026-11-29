@@ -270,7 +270,7 @@ export async function createPrivateDisplayUrl(path: string, expiresIn = 86400): 
   if (privateImageTransformsAvailable === false) return createPrivateReadUrl(path, expiresIn);
   try {
     const optimized = await createPrivateReadUrl(path, expiresIn, {
-      width: 1440, height: 1440, resize: 'contain', quality: 78
+      width: 1200, height: 1200, resize: 'contain', quality: 76
     });
     const url = new URL(optimized);
     if (!url.pathname.startsWith(`/storage/v1/render/image/sign/${BUCKET}/`)) {

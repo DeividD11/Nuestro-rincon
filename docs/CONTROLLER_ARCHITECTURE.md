@@ -46,7 +46,7 @@ Configuración actual:
 
 El backoff duplica el intervalo de base después de cada error, hasta su máximo. La próxima actividad puede adelantar un sondeo al intervalo activo, pero no elimina la protección del backoff. Los sondeos se suspenden al cerrar sesión y se recrean con la nueva identidad. La actualización de notificaciones fusiona los registros nuevos con las páginas ya cargadas y actualiza solo el indicador cuando la persona está en otra sección: no reconstruye el editor o la página que está utilizando.
 
-No se añadió Supabase Realtime en esta iteración. La aplicación no utiliza Supabase Auth: valida una sesión opaca propia en sus Edge Functions. El polling adaptativo reduce llamadas cuando la persona está inactiva y limita el cambio al modelo de identidad actual. Realtime puede evaluarse por separado para notificaciones cuando se diseñe y pruebe su autenticación/aislamiento con estas sesiones propias.
+Las notificaciones usan Broadcast Realtime como señal de invalidación, con un tópico HMAC distinto para cada sesión opaca validada por `letters-api`. No se envía contenido privado por el canal: después de la señal, el cliente vuelve a consultar la bandeja mediante la Edge Function autenticada. El socket se pausa al ocultar la pestaña; `AdaptivePoller` solo realiza lecturas cuando Realtime no está conectado y actúa como respaldo.
 
 ## Cambio de nombre visible transaccional
 
