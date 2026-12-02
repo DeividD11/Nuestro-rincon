@@ -19,4 +19,4 @@ Las únicas migraciones activas de esta remediación son:
 No se desplegaron Edge Functions ni frontend; no se borraron objetos Storage ni se alteró el historial para inventar migraciones.
 
 ## Estado de GitHub
-PR #10 abierto, no fusionado. Su workflow de Pages/CI finalizó correctamente tras corregir el test de recuento de migraciones (de 31 a 33). El workflow de Pages no despliega en un evento pull_request; el job de despliegue quedó omitido como se esperaba.
+PR #10 fusionado en `main` con commit `17bf13d0f1f8cb0d23fb9f93e31256fd255c422a`. El workflow de CI del PR pasó 377/377 pruebas y el workflow post-merge `Verify and deploy Nuestro Rincón` (run `46795411317`) terminó con éxito, incluido Deploy GitHub Pages. Se volvió a publicar el frontend existente; no hubo cambios en archivos funcionales de la interfaz ni Edge Functions.
