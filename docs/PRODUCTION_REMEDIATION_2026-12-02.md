@@ -66,8 +66,8 @@ Para activarlo, el propietario debe configurar en GitHub el Environment `databas
 - GitHub Actions PR #10: **377/377 pruebas JS**, 0 fallidas; estructura/estática; contraste; `deno check`; Edge unit tests; coverage; build estático; pruebas de accesibilidad axe-core: todo correcto.
 - El primer intento del PR falló porque un test de documentación exigía 31 migraciones después de añadir dos migraciones ya aplicadas. Se corrigió la expectativa a 33 y el segundo workflow pasó.
 - No se ejecutaron pruebas E2E de integración con dos cuentas en producción. Tampoco se hizo restauración real porque todavía no existe una copia externa verificada.
-- El PR #10 sigue abierto; no se fusionó y no publicó Pages ni Edge Functions.
+- El PR #10 se fusionó en `main` con commit `17bf13d0f1f8cb0d23fb9f93e31256fd255c422a`. El workflow post-merge `Verify and deploy Nuestro Rincón` (run `46795411317`) terminó correctamente, incluido el job Deploy GitHub Pages. El PR no cambió archivos de interfaz ni lógica del navegador; Pages volvió a publicar el frontend existente. Las Edge Functions no se desplegaron y permanecen en `auth-api` v11 y `letters-api` v18.
 
 ## Operaciones que deliberadamente no se realizaron
 
-No se desplegaron frontend ni Edge Functions, no se alteró Broadcast, no se redujo el TTL de URLs en producción, no se activó el worker/cron, no se borraron objetos Storage, no se eliminaron índices, no se añadieron extensiones ni políticas y no se modificó la política heredada de `user_sessions`. La producción recibió solo las dos migraciones detalladas anteriormente; esta revisión adicional fue de solo lectura.
+No se publicaron cambios funcionales del frontend (Pages volvió a publicar el artefacto existente), ni se desplegaron Edge Functions. Tampoco se alteró Broadcast, no se redujo el TTL de URLs en producción, no se activó el worker/cron, no se borraron objetos Storage, no se eliminaron índices, no se añadieron extensiones ni políticas y no se modificó la política heredada de `user_sessions`. La producción recibió solo las dos migraciones detalladas anteriormente; esta revisión adicional fue de solo lectura.
