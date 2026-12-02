@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const workflow = await readFile(new URL('../.github/workflows/media-cleanup.yml', import.meta.url), 'utf8');
 const releaseWorkflow = await readFile(new URL('../.github/workflows/release-media-cleanup-worker.yml', import.meta.url), 'utf8');
+const worker = await readFile(new URL('../supabase/functions/media-cleanup-worker/index.ts', import.meta.url), 'utf8');
 
 test('la limpieza programada queda desactivada hasta una habilitación explícita', () => {
   assert.ok(workflow.includes("vars.NR_MEDIA_CLEANUP_ENABLED == 'true'"));
@@ -39,4 +40,11 @@ test('el despliegue del worker es manual, opt-in y no publica las Edge Functions
   assert.ok(releaseWorkflow.includes('NR_MEDIA_CLEANUP_TOKEN'));
   assert.ok(releaseWorkflow.includes('supabase functions deploy media-cleanup-worker --project-ref "$PROJECT_REF" --no-verify-jwt'));
   assert.doesNotMatch(releaseWorkflow, /supabase functions deploy (?:auth-api|letters-api)/);
+});
+
+
+test('el worker limita la carga por invocación y procesa lotes pequeños en paralelo', () => {
+  assert.match(worker, /const CLAIM_LIMIT = 12;/);
+  assert.match(worker, /const CLAIM_BATCH_SIZE = 4;/);
+  assert.match(worker, /Promise\.all\(jobs\.slice\(start, start \+ CLAIM_BATCH_SIZE\)/);
 });
