@@ -1,0 +1,54 @@
+name: Publicar worker de limpieza de Storage (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_worker_release:
+        description: Confirma que el token dedicado existe en Supabase Edge Secrets y GitHub Environment
+        required: true
+        type: choice
+        options: [NO, YES]
+        default: NO
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-media-cleanup-worker-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.inputs.confirm_worker_release == 'YES'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: supabase-media-cleanup
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.NR_SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.NR_MEDIA_CLEANUP_PROJECT_REF }}
+      NR_MEDIA_CLEANUP_TOKEN: ${{ secrets.NR_MEDIA_CLEANUP_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Pin npm to the lockfile toolchain
+        run: |
+          npm install --global npm@11.19.1
+          test "$(npm --version)" = '11.19.1'
+
+      - name: Install exact dependency tree
+        run: npm ci
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.8
+
+      - name: Install Supabase CLI
