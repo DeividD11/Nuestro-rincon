@@ -14,14 +14,23 @@ concurrency:
 
 jobs:
   cleanup:
+<<<<<<< HEAD
+=======
+    if: ${{ vars.NR_MEDIA_CLEANUP_ENABLED == 'true' }}
+>>>>>>> 8baf78c772e55395b1dc9334885d83a50ae102b3
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: supabase-media-cleanup
     env:
+<<<<<<< HEAD
+=======
+      NR_MEDIA_CLEANUP_PROJECT_REF: ${{ vars.NR_MEDIA_CLEANUP_PROJECT_REF }}
+>>>>>>> 8baf78c772e55395b1dc9334885d83a50ae102b3
       SUPABASE_URL: ${{ vars.NR_SUPABASE_URL }}
       SUPABASE_PUBLISHABLE_KEY: ${{ vars.NR_SUPABASE_PUBLISHABLE_KEY }}
       NR_MEDIA_CLEANUP_TOKEN: ${{ secrets.NR_MEDIA_CLEANUP_TOKEN }}
     steps:
+<<<<<<< HEAD
       - name: Validar configuración sin mostrar secretos
         shell: bash
         run: |
@@ -30,10 +39,45 @@ jobs:
           test -n "$SUPABASE_PUBLISHABLE_KEY"
           test -n "$NR_MEDIA_CLEANUP_TOKEN"
           node --input-type=module -e "const u = new URL(process.env.SUPABASE_URL); if (u.protocol !== 'https:' || !/^[a-z0-9]{20}\.supabase\.co$/.test(u.hostname) || u.pathname !== '/' || u.search || u.hash) process.exit(1); if (!/^[A-Za-z0-9_-]{40,256}$/.test(process.env.NR_MEDIA_CLEANUP_TOKEN)) process.exit(1);"
+=======
+      - name: Validar destino y configuración sin mostrar secretos
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          required=(
+            NR_MEDIA_CLEANUP_PROJECT_REF
+            SUPABASE_URL
+            SUPABASE_PUBLISHABLE_KEY
+            NR_MEDIA_CLEANUP_TOKEN
+          )
+          missing=()
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          done
+          if (("${#missing[@]}" > 0)); then
+            printf 'Limpieza no configurada. Faltan valores del Environment supabase-media-cleanup: %s\n' "${missing[*]}" >&2
+            exit 2
+          fi
+          if [[ "$NR_MEDIA_CLEANUP_PROJECT_REF" != 'tiqbmuubpbmxqvtkcdhq' ]]; then
+            echo 'Bloqueado: el worker no apunta al proyecto de producción Nuestro Rincón esperado.' >&2
+            exit 3
+          fi
+          expected_url="https://${NR_MEDIA_CLEANUP_PROJECT_REF}.supabase.co"
+          if [[ "$SUPABASE_URL" != "$expected_url" ]]; then
+            echo 'Bloqueado: SUPABASE_URL no coincide con el proyecto esperado.' >&2
+            exit 4
+          fi
+          if [[ ! "$NR_MEDIA_CLEANUP_TOKEN" =~ ^[A-Za-z0-9_-]{40,256}$ ]]; then
+            echo 'Bloqueado: NR_MEDIA_CLEANUP_TOKEN no cumple la política de longitud y caracteres.' >&2
+            exit 5
+          fi
+
+>>>>>>> 8baf78c772e55395b1dc9334885d83a50ae102b3
       - name: Descubrir y procesar objetos privados huérfanos
         shell: bash
         run: |
           set -Eeuo pipefail
+<<<<<<< HEAD
           curl --fail-with-body --silent --show-error \
             --retry 2 --retry-delay 5 --max-time 120 \
             --config - <<EOF
@@ -44,3 +88,26 @@ jobs:
           header = "Content-Type: application/json"
           data = "{}"
           EOF
+=======
+          response="$(curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 5 --max-time 180 \
+            --config - <<EOF
+          url = "${SUPABASE_URL}/functions/v1/media-cleanup-worker"
+          request = "POST"
+          header = "apikey: ${SUPABASE_PUBLISHABLE_KEY}"
+          header = "Authorization: Bearer ${NR_MEDIA_CLEANUP_TOKEN}"
+          header = "Content-Type: application/json"
+          data = "{}"
+          EOF
+          )"
+          WORKER_RESPONSE="$response" node --input-type=module -e '
+            let result;
+            try { result = JSON.parse(process.env.WORKER_RESPONSE || ""); }
+            catch { throw new Error("La respuesta del worker no es JSON válido."); }
+            if (result?.ok !== true) throw new Error("El worker no confirmó la limpieza.");
+            for (const key of ["discovered", "processed", "deleted", "retries"]) {
+              if (!Number.isSafeInteger(result[key]) || result[key] < 0) throw new Error("El worker devolvió conteos inválidos.");
+            }
+            console.log(`Limpieza confirmada: descubiertos=${result.discovered}, procesados=${result.processed}, eliminados=${result.deleted}, reintentos=${result.retries}`);
+          '
+>>>>>>> 8baf78c772e55395b1dc9334885d83a50ae102b3

@@ -1,5 +1,9 @@
+<<<<<<< HEAD
 {
   "imports": {
     "linkedom": "npm:linkedom@0.18.12"
   }
 }
+=======
+{}
+>>>>>>> 8baf78c772e55395b1dc9334885d83a50ae102b3
