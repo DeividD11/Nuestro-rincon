@@ -47,7 +47,7 @@ Las pruebas fueron sobre el volumen actual y con páginas pequeñas; son una lí
 - Inventario consultado: 13 objetos (10 rutas de cartas y 3 de avatar), aproximadamente 1,46 MiB; ninguno supera hoy los 30 días.
 - Cola de limpieza: 0 `pending`, 0 `processing`, 4 `completed`.
 - La función de descubrimiento de archivos antiguos está limitada a `service_role`; la prueba de detección anterior fue dentro de una transacción revertida. No se borró ningún objeto.
-- `pg_cron` y `pg_net` no están instalados; el worker `media-cleanup-worker` y el cron no están desplegados/activos. No se programará hasta configurar el secreto del worker y completar una prueba con objetos sintéticos.
+- `pg_cron` y `pg_net` no están instalados. El código del worker independiente `media-cleanup-worker` y sus workflows se integraron en `main` mediante PR #11 (CI completo en verde), pero la Edge Function aún no está desplegada y la programación diaria está bloqueada por defecto: solo se ejecutará si `NR_MEDIA_CLEANUP_ENABLED=true`. No se desplegará ni activará hasta configurar el token dedicado y completar una prueba con objetos sintéticos en un proyecto aislado.
 - Realtime sigue usando Broadcast público con tópico HMAC de alta entropía y payload solo de invalidación. No se expone contenido de cartas en el evento; aún requiere endurecimiento coordinado si se migra a otro transporte.
 
 ## 5. Backups y pruebas
@@ -70,4 +70,4 @@ Para activarlo, el propietario debe configurar en GitHub el Environment `databas
 
 ## Operaciones que deliberadamente no se realizaron
 
-No se publicaron cambios funcionales del frontend (Pages volvió a publicar el artefacto existente), ni se desplegaron Edge Functions. Tampoco se alteró Broadcast, no se redujo el TTL de URLs en producción, no se activó el worker/cron, no se borraron objetos Storage, no se eliminaron índices, no se añadieron extensiones ni políticas y no se modificó la política heredada de `user_sessions`. La producción recibió solo las dos migraciones detalladas anteriormente; esta revisión adicional fue de solo lectura.
+No se publicaron cambios funcionales del frontend. PR #11 añadió únicamente código y workflows de limpieza a `main`, con CI completo en verde; no se desplegó ninguna Edge Function y no se activó el worker/cron. Tampoco se alteró Broadcast, no se redujo el TTL de URLs en producción, no se borraron objetos Storage, no se eliminaron índices, no se añadieron extensiones ni políticas y no se modificó la política heredada de `user_sessions`. La producción recibió solo las dos migraciones detalladas anteriormente; esta revisión adicional fue de solo lectura.
