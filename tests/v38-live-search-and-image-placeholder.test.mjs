@@ -41,7 +41,10 @@ test('la lista reactualiza sus resultados sin reemplazar el campo de búsqueda y
   const view = await read('../assets/js/views/correspondence-view.js');
   const css = await read('../assets/css/correspondence.css');
   assert.match(view, /id="letter-search-status" class="search-status" role="status"/);
-  assert.match(view, /id="letter-list-results" class="letter-list-results" aria-live="polite"/);
+  assert.match(view, /id="letter-list-results" class="letter-list-results" aria-busy="false"/);
+  assert.doesNotMatch(view, /id="letter-list-results"[^>]*aria-live=/);
+  assert.match(view, /id="letter-search-status" class="search-status" role="status"/);
+  assert.doesNotMatch(view, /id="letter-search-status"[^>]*aria-live=/, 'role=status ya anuncia la actualización de forma polite');
   assert.match(css, /\.letter-list-results\.is-searching/);
 });
 

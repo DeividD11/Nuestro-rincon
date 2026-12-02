@@ -1,7 +1,9 @@
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { AdaptivePoller } from '../services/adaptive-poller.js';
 import { beginActionToast } from '../utils/dom.js';
-import { uploadPrivateMedia } from '../services/private-media-upload.js';
+import { saveProfileAvatar, removeProfileAvatar as removeAvatarUseCase } from '../services/profile-avatar-service.js';
+import { readPushSubscriptionState, enablePushSubscription, disablePushSubscription } from '../services/push-subscription-service.js';
+import { captureSessionSnapshot, hasSameSessionIdentity, isCurrentSession } from '../utils/session-context.js';
 
 export class SettingsController {
     themeStorageKey() {
@@ -147,16 +149,20 @@ export class SettingsController {
 
     async loadPreferencesInBackground() {
       if (!this.session.user) return;
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('settings:preferences');
       const themeVersionAtRequest = this._themePreferenceVersion || 0;
       try {
-        const result = await this.repository.settings();
-        if (!this.session.user) return;
+        const result = await this.repository.settings({ signal: operation?.signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         const previousProfile = this.state.profile || { avatarUrl: null, avatarPath: null };
         const incomingProfile = result.profile || previousProfile;
         const sameAvatarPath = Boolean(previousProfile.avatarPath)
           && String(previousProfile.avatarPath) === String(incomingProfile.avatarPath || '');
+        const previousAvatarExpiry = Date.parse(previousProfile.avatarUrlExpiresAt || '');
+        const previousAvatarUrlFresh = Number.isFinite(previousAvatarExpiry) && previousAvatarExpiry > Date.now() + 60_000;
         const canReuseAvatarImage = sameAvatarPath
-          && (Boolean(previousProfile.previewUrl) || this.view?.avatarNodeCache?.hasSidebarImage?.(previousProfile));
+          && (Boolean(previousProfile.previewUrl) || (previousAvatarUrlFresh && this.view?.avatarNodeCache?.hasSidebarImage?.(previousProfile)));
         this.state.profile = sameAvatarPath
           ? {
               ...incomingProfile,
@@ -164,7 +170,10 @@ export class SettingsController {
               // ya tiene píxeles. Si falló o nunca se creó, usar la firma nueva.
               avatarUrl: canReuseAvatarImage
                 ? (previousProfile.avatarUrl || incomingProfile.avatarUrl || null)
-                : (incomingProfile.avatarUrl || previousProfile.avatarUrl || null),
+                : (incomingProfile.avatarUrl || null),
+              avatarUrlExpiresAt: canReuseAvatarImage
+                ? (previousProfile.avatarUrlExpiresAt || incomingProfile.avatarUrlExpiresAt || null)
+                : (incomingProfile.avatarUrlExpiresAt || null),
               previewUrl: previousProfile.previewUrl || null
             }
           : { ...incomingProfile, previewUrl: incomingProfile.previewUrl || null };
@@ -192,101 +201,63 @@ export class SettingsController {
         if (notificationsControl) notificationsControl.checked = this.state.settings.in_app_notifications_enabled !== false;
         this.loadPushStatus().catch(() => {});
       } catch { /* Un fallo de preferencias no debe bloquear el resto de la aplicación. */ }
+      finally { operation?.finish(); }
     }
 
     async loadPushStatus() {
       if (!this.session?.user) return;
-      const supported = Boolean(globalThis.isSecureContext
-        && 'serviceWorker' in navigator && 'PushManager' in globalThis && 'Notification' in globalThis);
-      const state = {
-        supported,
-        configured: false,
-        subscribed: false,
-        permission: supported ? Notification.permission : 'unsupported',
-        busy: false
-      };
-      if (!supported) {
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('push:status');
+      try {
+        const state = await readPushSubscriptionState(this.repository, { signal: operation?.signal });
+        if (!state || !isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         this.state.pushNotifications = state;
         if (this.state.route === 'settings') this.render();
-        return;
-      }
-      try {
-        const backend = await this.repository.pushConfig();
-        state.configured = backend.enabled === true && typeof backend.publicKey === 'string';
-        const scope = new URL('./', document.baseURI).pathname;
-        const registration = await navigator.serviceWorker.getRegistration(scope);
-        const subscription = await registration?.pushManager.getSubscription();
-        state.subscribed = Boolean(subscription && backend.subscribed === true);
-        state.browserSubscription = Boolean(subscription);
-        this.state.pushNotifications = state;
       } catch {
-        state.configured = false;
-        state.error = true;
-        this.state.pushNotifications = state;
-      }
-      if (this.state.route === 'settings') this.render();
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
+        this.state.pushNotifications = {
+          supported: Boolean(globalThis.isSecureContext && 'serviceWorker' in navigator
+            && 'PushManager' in globalThis && 'Notification' in globalThis),
+          configured: false, subscribed: false, permission: 'default', busy: false, error: true
+        };
+        if (this.state.route === 'settings') this.render();
+      } finally { operation?.finish(); }
     }
 
     async enablePushNotifications() {
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('push:subscription');
       const feedback = beginActionToast('Activando los avisos externos en este dispositivo…');
       try {
-        const current = this.state.pushNotifications || {};
-        if (!current.supported) throw new Error('Este navegador o dispositivo no admite notificaciones push en esta instalación.');
-        const backend = await this.repository.pushConfig();
-        if (backend.enabled !== true || !backend.publicKey) {
-          throw new Error('Las notificaciones externas todavía no están configuradas en el servidor.');
-        }
-
-        let permission = Notification.permission;
-        if (permission === 'default') permission = await Notification.requestPermission();
-        if (permission !== 'granted') throw new Error('No se concedió permiso para mostrar notificaciones. Puedes activarlo en los ajustes del navegador.');
-
-        const scopeUrl = new URL('./', document.baseURI);
-        const workerUrl = new URL('./service-worker.js', document.baseURI);
-        const registration = await navigator.serviceWorker.register(workerUrl.href, { scope: scopeUrl.pathname, updateViaCache: 'none' });
-        await navigator.serviceWorker.ready;
-        let subscription = await registration.pushManager.getSubscription();
-        if (!subscription) {
-          const padding = '='.repeat((4 - backend.publicKey.length % 4) % 4);
-          const binary = atob(backend.publicKey.replace(/-/g, '+').replace(/_/g, '/') + padding);
-          const applicationServerKey = Uint8Array.from(binary, character => character.charCodeAt(0));
-          subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
-        }
-        await this.repository.subscribePush(subscription.toJSON());
-        this.state.pushNotifications = {
-          supported: true, configured: true, subscribed: true, browserSubscription: true,
-          permission: Notification.permission, busy: false
-        };
+        const state = await enablePushSubscription(this.repository, { signal: operation?.signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
+        this.state.pushNotifications = state;
         this.render();
         feedback.success('Notificaciones externas activadas y registradas en este dispositivo.');
       } catch (error) {
+        if (!isCurrentSession(this.session, owner)) return;
         feedback.error(error.message || 'No se pudieron activar las notificaciones externas.');
         error.actionFeedbackShown = true;
         throw error;
-      }
+      } finally { operation?.finish(); }
     }
 
     async disablePushNotifications() {
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('push:subscription');
       const feedback = beginActionToast('Desactivando los avisos externos…');
       try {
-        const scope = new URL('./', document.baseURI).pathname;
-        const registration = await navigator.serviceWorker.getRegistration(scope);
-        const subscription = await registration?.pushManager.getSubscription();
-        if (subscription) {
-          await this.repository.unsubscribePush(subscription.endpoint);
-          await subscription.unsubscribe();
-        }
-        this.state.pushNotifications = {
-          ...(this.state.pushNotifications || {}), subscribed: false, browserSubscription: false,
-          permission: typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
-        };
+        const result = await disablePushSubscription(this.repository, { signal: operation?.signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
+        this.state.pushNotifications = { ...(this.state.pushNotifications || {}), ...result };
         this.render();
         feedback.success('Notificaciones externas desactivadas en este dispositivo.');
       } catch (error) {
+        if (!isCurrentSession(this.session, owner)) return;
         feedback.error(error.message || 'No se pudieron desactivar las notificaciones externas.');
         error.actionFeedbackShown = true;
         throw error;
-      }
+      } finally { operation?.finish(); }
     }
 
     syncAvatarFromProfile(previousProfile = {}, nextProfile = {}) {
@@ -301,6 +272,7 @@ export class SettingsController {
         || (sidebarImage.complete && sidebarImage.naturalWidth === 0)));
       const needsRefresh = previousIdentity !== nextIdentity
         || (!previousUrl && Boolean(nextUrl))
+        || (Boolean(nextUrl) && previousUrl !== nextUrl)
         || sidebarImageMissing;
 
       if (needsRefresh) {
@@ -344,6 +316,8 @@ export class SettingsController {
         }
         const image = document.createElement('img');
         image.alt = '';
+        image.width = 256;
+        image.height = 256;
         image.loading = 'eager';
         image.decoding = 'async';
         image.fetchPriority = 'high';
@@ -382,6 +356,9 @@ export class SettingsController {
     async uploadProfileAvatar(file) {
       if (!file) return;
       if (!navigator.onLine) throw new Error('Necesitas conexión para actualizar tu avatar.');
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('profile:avatar');
+      const signal = operation?.signal;
       const previousProfile = { ...(this.state.profile || { avatarUrl: null, avatarPath: null }) };
       const previewUrl = URL.createObjectURL(file);
       const feedback = beginActionToast('Preparando y subiendo tu avatar…');
@@ -394,15 +371,11 @@ export class SettingsController {
 
       try {
         feedback.update('Comprimiendo la foto para que cargue más rápido…');
-        const { prepareImageFile } = await import('../services/image-processing.js');
-        const image = await prepareImageFile(file, { maxDimension: 512, maxBytes: 512 * 1024 });
         feedback.update('Preparando la subida privada del avatar…');
-        const media = await this.repository.prepareMediaUpload({ kind: 'avatar', mimeType: image.type, fileSize: image.size });
-        feedback.update('Subiendo la imagen a tu cuenta…');
-        await uploadPrivateMedia(media.uploadUrl, image);
+        const result = await saveProfileAvatar(this.repository, file, { signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         feedback.update('Guardando tu nueva foto de perfil…');
-        const result = await this.repository.setAvatar(media.path);
-        const savedProfile = result.profile || { avatarPath: media.path, avatarUrl: null };
+        const savedProfile = result.profile;
         const remoteUrl = savedProfile.avatarUrl || null;
         this.state.profile = { ...previousProfile, ...savedProfile, previewUrl };
         this.view?.avatarNodeCache?.adopt?.(this.state.profile);
@@ -417,6 +390,7 @@ export class SettingsController {
             warmedImage.referrerPolicy = 'no-referrer';
             warmedImage.src = remoteUrl;
             await this.waitForAvatarImage(warmedImage);
+            if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
             this.state.profile = { ...this.state.profile, previewUrl: null };
             const renderedImages = this.updateAvatarPreview(remoteUrl, { persisted: true, updateSidebar: true });
             await Promise.all([renderedImages?.previewImage, renderedImages?.sidebarImage]
@@ -440,6 +414,7 @@ export class SettingsController {
         }
         this._avatarRefreshAttemptedPath = null;
       } catch (error) {
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) { URL.revokeObjectURL(previewUrl); return; }
         this.state.profile = previousProfile;
         const restored = this.updateAvatarPreview(previousProfile.previewUrl || previousProfile.avatarUrl || null, {
           persisted: Boolean(previousProfile.avatarUrl), updateSidebar: Boolean(previousProfile.avatarUrl)
@@ -450,30 +425,40 @@ export class SettingsController {
         feedback.error(error.message || 'No se pudo actualizar tu avatar.');
         error.actionFeedbackShown = true;
         throw error;
+      } finally {
+        operation?.finish();
+        if (!isCurrentSession(this.session, owner)) URL.revokeObjectURL(previewUrl);
       }
     }
 
     async removeProfileAvatar() {
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('profile:avatar');
       const feedback = beginActionToast('Quitando tu avatar…');
       try {
-        const result = await this.repository.removeAvatar();
+        const result = await removeAvatarUseCase(this.repository, { signal: operation?.signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         this.state.profile = result.profile || { avatarPath: null, avatarUrl: null, previewUrl: null };
         this.updateAvatarPreview(null, { persisted: false, updateSidebar: true });
         this.render();
         feedback.success('Tu avatar se quitó del perfil.');
       } catch (error) {
+        if (!isCurrentSession(this.session, owner)) return;
         feedback.error(error.message || 'No se pudo quitar el avatar.');
         error.actionFeedbackShown = true;
         throw error;
-      }
+      } finally { operation?.finish(); }
     }
 
     async refreshSessions() {
       // La pantalla de entrega del código debe permanecer visible incluso si la
       // persona cambia de pestaña para copiarlo o guardarlo en otro lugar.
       if (readPendingRecovery() || !this.session?.user || this.state.route !== 'settings' || !navigator.onLine) return;
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin('settings:sessions');
       try {
-        const result = await this.repository.sessions();
+        const result = await this.repository.sessions({ signal: operation?.signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         const sessions = result.sessions || [];
         this.state.sessions = sessions;
         if (!sessions.some(item => item.isCurrent)) {
@@ -482,41 +467,52 @@ export class SettingsController {
         }
         if (this.state.route === 'settings') this.render();
       } catch (error) {
+        if (!isCurrentSession(this.session, owner)) return;
         if (error.status === 401) this.forceLogout();
         throw error;
-      }
+      } finally { operation?.finish(); }
     }
 
     async checkCurrentSession() {
-      // No reemplazar el handoff del código por una comprobación de sesión al
-      // volver a la pestaña. La validación se reanuda tras la confirmación manual.
       if (readPendingRecovery() || !this.session?.user || !navigator.onLine) return false;
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) return false;
       try {
         const result = await this.session.api.auth('session');
-        if (result?.sessionId) {
-          if (this.session.sessionId && this.session.sessionId !== result.sessionId) {
-            this.forceLogout();
-            return false;
-          }
-          this.session.sessionId = result.sessionId;
+        if (!isCurrentSession(this.session, owner)) return false;
+        if (result?.sessionId && this.session.sessionId && this.session.sessionId !== result.sessionId) {
+          this.forceLogout();
+          return false;
         }
+        if (result?.sessionId) this.session.sessionId = result.sessionId;
         if (result?.user) {
           this.session.user = { ...this.session.user, ...result.user };
           this.state.user = this.session.user;
         }
         return true;
       } catch (error) {
+        if (!isCurrentSession(this.session, owner)) return false;
         if (error.status !== 401) return false;
-        // Si solo caducó el access token, rotamos el refresh token. Una sesión
-        // revocada no podrá renovarlo y se cerrará automáticamente aquí mismo.
         try {
           await this.session.refreshSession();
+          if (!hasSameSessionIdentity(this.session, owner)) return false;
+          const refreshedOwner = captureSessionSnapshot(this.session);
           const verified = await this.session.api.auth('session');
-          if (verified?.sessionId) this.session.sessionId = verified.sessionId;
-          if (verified?.user) this.session.user = { ...this.session.user, ...verified.user };
+          if (!isCurrentSession(this.session, refreshedOwner)) return false;
+          if (verified?.sessionId) {
+            if (this.session.sessionId && this.session.sessionId !== verified.sessionId) {
+              this.forceLogout();
+              return false;
+            }
+            this.session.sessionId = verified.sessionId;
+          }
+          if (verified?.user) {
+            this.session.user = { ...this.session.user, ...verified.user };
+            this.state.user = this.session.user;
+          }
           return true;
-        } catch {
-          this.forceLogout();
+        } catch (refreshError) {
+          if (hasSameSessionIdentity(this.session, owner)) this.forceLogout();
           return false;
         }
       }

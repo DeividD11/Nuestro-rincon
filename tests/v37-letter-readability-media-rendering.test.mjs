@@ -11,11 +11,18 @@ test('el sanitizador del backend conserva solo el path interno de imágenes priv
   assert.ok(sanitizer.includes("/^letters\\/[0-9a-f-]{36}\\/[0-9a-f-]{36}\\/[0-9a-f-]{36}\\.(?:jpg|jpeg|png|webp)$/i.test(path)"));
   assert.ok(sanitizer.includes('data-image-path="${encode(path)}"'));
   assert.doesNotMatch(sanitizer, /node\.getAttribute\?\.\('src'\)/);
-  assert.match(sanitizer, /encode\('Imagen adjunta'\)/);
+  assert.match(sanitizer, /const alt = encode\(String\(node\.getAttribute\?\.\('alt'\)/);
+  assert.match(sanitizer, /const dimensions = \['width', 'height'\]\.map\(name =>/);
+  assert.match(sanitizer, /node\.getAttribute\?\.\(name\)/);
   const clientSanitizer = await read('../assets/js/utils/dom.js');
   const draft = await read('../assets/js/controllers/draft-controller.js');
-  assert.match(clientSanitizer, /const alt = 'Imagen adjunta'/);
-  assert.match(draft, /image\.alt = 'Imagen adjunta'/);
+  assert.match(clientSanitizer, /const alt = String\(node\.getAttribute\('alt'\)/);
+  assert.match(clientSanitizer, /storage\/v1\/render\/image\/sign\/private-media/);
+  assert.match(draft, /showTextInputDialog\([\s\S]*?Describe brevemente esta imagen/);
+  assert.doesNotMatch(draft, /window\.prompt\(/);
+  assert.match(draft, /image\.alt = imageAlt/);
+  assert.match(draft, /image\.width = dimensions\.width/);
+  assert.match(draft, /image\.height = dimensions\.height/);
 });
 
 test('el backend valida la pertenencia de las imágenes y no acepta adjuntos antes de crear el borrador', async () => {
@@ -25,7 +32,7 @@ test('el backend valida la pertenencia de las imágenes y no acepta adjuntos ant
   assert.match(create, /letterImagePaths\(html\)\.length\) throw new Error\('LETTER_IMAGE_PATH_INVALID'\)/);
   assert.match(save, /validateLetterImages\(html, String\(letter\.id\), userId\)/);
   assert.match(api, /case 'media:sign-letter-thumbnail':/);
-  assert.match(api, /createPrivateThumbnailUrl\(path, 86400\)/);
+  assert.match(api, /createPrivateThumbnailUrl\(path, 3600\)/);
   assert.match(api, /const items = decorated;/);
   assert.doesNotMatch(api, /withFirstImagePreviews/);
 });
@@ -35,11 +42,15 @@ test('el papel de lectura y el editor ocultan el filename y muestran estados de 
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   const css = await read('../assets/css/correspondence.css');
   assert.match(helpers, /export function renderLetterBodyHtml\(/);
-  assert.match(helpers, /image\.setAttribute\('alt', ''\)/);
+  assert.doesNotMatch(helpers, /image\.setAttribute\('alt', ''\)/);
+  assert.match(helpers, /sanitizeRichHtml\(html\)/);
+  assert.match(helpers, /letter-image-frame/);
   assert.match(helpers, /letter-image-placeholder-label/);
   assert.match(helpers, /export function renderEditorBodyHtml\(/);
   assert.match(helpers, /image\.classList\.add\('letter-editor-image', 'is-loading'\)/);
-  assert.match(helpers, /image\.setAttribute\('alt', ''\)/);
+  assert.doesNotMatch(helpers, /image\.setAttribute\('alt', ''\)/);
+  assert.match(helpers, /sanitizeRichHtml\(html\)/);
+  assert.match(helpers, /letter-image-frame/);
   assert.match(css, /letter-editor img\.letter-editor-image\.is-loading[\s\S]*color: transparent/);
   assert.match(events, /letterImageFrame\.classList\.remove\('is-loading'\)/);
   assert.match(events, /label\.textContent = 'Imagen no disponible'/);

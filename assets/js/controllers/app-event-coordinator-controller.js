@@ -1,15 +1,24 @@
-import { showToast } from '../utils/dom.js';
+import { showToast, getPrivateMediaReadUrl, getPrivateMediaOriginalReadUrl, isPrivateMediaTransformUrl } from '../utils/dom.js';
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { handleSubmit } from './app-submit-handler.js';
 import { handleClick } from './app-click-handler.js';
-import { APP_CONFIG } from '../config/app-config.js';
+import { captureSessionSnapshot, isCurrentSession } from '../utils/session-context.js';
 
 export class AppEventCoordinatorController {
   bindEvents() {
-    this.root.addEventListener('click', event => this.onClick(event));
-    this.root.addEventListener('submit', event => this.onSubmit(event));
-    this.root.addEventListener('input', event => this.onInput(event));
-    this.root.addEventListener('load', event => {
+    if (!this.root) return false;
+    if (this._eventAbortController && !this._eventAbortController.signal.aborted) return false;
+    this._eventAbortController = new AbortController();
+    const signal = this._eventAbortController.signal;
+    const listen = (target, type, handler, options = {}) => {
+      if (!target?.addEventListener) return;
+      const normalized = typeof options === 'boolean' ? { capture: options } : options;
+      target.addEventListener(type, handler, { ...normalized, signal });
+    };
+    listen(this.root, 'click', event => { void this.onClick(event); });
+    listen(this.root, 'submit', event => this.onSubmit(event));
+    listen(this.root, 'input', event => this.onInput(event));
+    listen(this.root, 'load', event => {
       const image = event.target;
       if (!(image instanceof HTMLImageElement)) return;
       const avatarContainer = image.closest('.profile-avatar-preview.has-image.is-loading, .user-mini .avatar.has-image.is-loading');
@@ -42,7 +51,7 @@ export class AppEventCoordinatorController {
     }, true);
     // Si una URL privada caduca o una imagen deja de estar disponible, retirar
     // el <img> deja visible el placeholder/icono en vez del icono roto del navegador.
-    this.root.addEventListener('error', event => {
+    listen(this.root, 'error', event => {
       const image = event.target;
       if (!(image instanceof HTMLImageElement)) return;
       if (image.classList.contains('letter-editor-image')) {
@@ -66,7 +75,6 @@ export class AppEventCoordinatorController {
       }
       const avatarContainer = image.closest('.profile-avatar-preview.has-image, .user-mini .avatar.has-image');
       if (avatarContainer) {
-        const isSidebarAvatar = avatarContainer.matches('.user-mini .avatar');
         image.remove();
         avatarContainer.classList.remove('has-image', 'is-loading');
         const placeholder = avatarContainer.querySelector('.avatar-preview-placeholder, .avatar-image-placeholder');
@@ -75,19 +83,20 @@ export class AppEventCoordinatorController {
         // una firma nueva una sola vez por ruta privada, sin dejar el avatar
         // permanentemente reducido a las iniciales.
         const failedPath = String(this.state.profile?.avatarPath || '');
-        if (isSidebarAvatar && failedPath && this._avatarRefreshAttemptedPath !== failedPath) {
-          this._avatarRefreshAttemptedPath = failedPath;
+        const failedUrl = String(image.currentSrc || image.src || '');
+        if (failedPath && failedUrl && this._avatarRefreshAttemptedUrl !== failedUrl) {
+          this._avatarRefreshAttemptedUrl = failedUrl;
           this.loadPreferencesInBackground?.().catch(() => {});
         }
       }
     }, true);
-    this.hydrateLetterStampPreviews();
+    void this.hydrateLetterStampPreviews();
     this.observeLetterBodyImages();
-    this.root.addEventListener('pointerdown', event => {
+    listen(this.root, 'pointerdown', event => {
       if (!event.target?.closest?.('#settings-theme')) return;
       this._themePointerOrigin = { x: event.clientX, y: event.clientY, at: Date.now() };
     }, true);
-    this.root.addEventListener('change', event => {
+    listen(this.root, 'change', event => {
       if (event.target?.id === 'settings-theme') this.changeThemePreference(event.target.value, event).catch(() => {});
       if (event.target?.id === 'recovery-vault-code-select') {
         const input = this.root.querySelector('#recovery-code');
@@ -106,36 +115,36 @@ export class AppEventCoordinatorController {
         });
       }
     });
-    document.addEventListener('keydown', event => {
+    listen(document, 'keydown', event => {
       if (event.key !== 'Escape' || !this.state.mobileNavOpen) return;
       this.state.mobileNavOpen = false;
       this.render();
       this.root.querySelector('.mobile-menu')?.focus?.({ preventScroll: true });
     });
-    window.addEventListener('resize', () => this.syncResponsiveAccessibility());
+    listen(window, 'resize', () => this.syncResponsiveAccessibility());
     // Calienta la sección mientras el usuario apunta o enfoca un enlace del menú.
-    this.root.addEventListener('pointerover', event => {
+    listen(this.root, 'pointerover', event => {
       if (event.pointerType && event.pointerType !== 'mouse') return;
       const target = event.target.closest?.('[data-route]');
       if (target) this.prefetchRoute(target.dataset.route);
     });
-    this.root.addEventListener('pointerdown', event => {
+    listen(this.root, 'pointerdown', event => {
       const target = event.target.closest?.('[data-route]');
       if (target) this.prefetchRoute(target.dataset.route);
     });
-    this.root.addEventListener('focusin', event => {
+    listen(this.root, 'focusin', event => {
       const target = event.target.closest?.('[data-route]');
       if (target) this.prefetchRoute(target.dataset.route);
     });
-    this.systemThemeMedia?.addEventListener?.('change', () => {
+    listen(this.systemThemeMedia, 'change', () => {
       if (this.state.settings.theme === 'system') this.applyTheme('system', { cache: !this._themePreferenceDirty });
     });
-    window.addEventListener('hashchange', () => {
+    listen(window, 'hashchange', () => {
       if (readPendingRecovery()) return;
       const route = this.routeFromHash();
       if (route && this.session.user) this.openRoute(route, false, { focus: true });
     });
-    window.addEventListener('online', () => {
+    listen(window, 'online', () => {
       if (readPendingRecovery()) return;
       this.sessionPoller?.wake();
       this.notificationPoller?.wake();
@@ -144,23 +153,50 @@ export class AppEventCoordinatorController {
       this.syncPendingLocalDrafts().catch(() => {});
       showToast('Conexión restablecida. Se intentará sincronizar el borrador.', 'success');
     });
-    window.addEventListener('pagehide', () => this.flushDraftOnExit());
-    window.addEventListener('beforeunload', () => this.flushDraftOnExit());
-    document.addEventListener('click', event => {
-      if (event.target instanceof Element && event.target.closest('#confirm-modal')) this.onClick(event);
+    listen(window, 'pagehide', () => this.flushDraftOnExit());
+    listen(window, 'beforeunload', () => this.flushDraftOnExit());
+    listen(document, 'click', event => {
+      if (event.target instanceof Element && event.target.closest('#confirm-modal')) void this.onClick(event);
     });
-    document.addEventListener('visibilitychange', () => {
+    listen(document, 'visibilitychange', () => {
       if (document.hidden) { this.flushDraftOnExit(); return; }
       if (readPendingRecovery() || !this.session.user) return;
       this.sessionPoller?.wake();
       this.notificationPoller?.wake();
       this.syncPendingLocalDrafts().catch(() => {});
     });
-    window.addEventListener('focus', () => {
+    listen(window, 'focus', () => {
       if (readPendingRecovery() || !this.session.user || !navigator.onLine) return;
       this.sessionPoller?.wake();
       this.notificationPoller?.wake();
     });
+    return true;
+  }
+
+  unbindEvents() {
+    this._eventAbortController?.abort('app-events-unbound');
+    this._eventAbortController = null;
+    this.letterStampMutationObserver?.disconnect();
+    this.letterStampMutationObserver = null;
+    this.letterBodyImageMutationObserver?.disconnect();
+    this.letterBodyImageMutationObserver = null;
+    this.letterStampPreviewObserver?.disconnect();
+    this.letterStampPreviewObserver = null;
+    this._letterStampPreviewGeneration = (this._letterStampPreviewGeneration || 0) + 1;
+    this.letterStampPreviewQueue = [];
+    this.root?.querySelectorAll?.('.letter-stamp')?.forEach(node => {
+      delete node.dataset.previewObserved;
+      if (node.dataset.previewQueued === 'true') node.dataset.previewQueued = 'false';
+      if (node.dataset.previewRequested === 'true' && !node.querySelector('img')) node.dataset.previewRequested = 'false';
+    });
+    this.root?.querySelectorAll?.('.letter-image-frame img[data-viewport-observed]')?.forEach(node => { delete node.dataset.viewportObserved; });
+    this.letterBodyImageObserver?.disconnect();
+    this.letterBodyImageObserver = null;
+    this._letterStampAddedNodes?.clear();
+    this._letterBodyAddedNodes?.clear();
+    this._letterStampMutationQueued = false;
+    this._letterBodyMutationQueued = false;
+    return true;
   }
 
   syncResponsiveAccessibility() {
@@ -206,8 +242,8 @@ export class AppEventCoordinatorController {
 
   async fallbackLetterStampImage(image, stamp) {
     let currentUrl;
-    try { currentUrl = new URL(image.currentSrc || image.src); } catch { currentUrl = null; }
-    const isTransformed = currentUrl?.pathname.startsWith('/storage/v1/render/image/sign/private-media/');
+    try { currentUrl = new URL(getPrivateMediaReadUrl(image.currentSrc || image.src)); } catch { currentUrl = null; }
+    const isTransformed = isPrivateMediaTransformUrl(currentUrl?.href || '');
     const letterId = String(stamp.dataset.letterId || '');
     const path = String(stamp.dataset.imagePath || '');
     const validPath = /^letters\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i.test(path);
@@ -217,52 +253,52 @@ export class AppEventCoordinatorController {
       && typeof this.repository?.signLetterThumbnail === 'function') {
       stamp.dataset.originalFallbackTried = 'true';
       stamp.classList.add('is-loading');
+      const owner = captureSessionSnapshot(this.session);
+      const operation = this.operationRegistry?.begin(`media:stamp-fallback:${letterId}:${path}`);
       try {
-        const result = await this.repository.signLetterThumbnail({ letterId, path, optimized: false });
-        const source = String(result?.signedUrl || '');
-        const url = new URL(source);
-        const expectedOrigin = new URL(APP_CONFIG.supabaseUrl).origin;
-        if (url.protocol === 'https:' && url.origin === expectedOrigin
-          && url.pathname.startsWith('/storage/v1/object/sign/private-media/')
-          && image.isConnected && stamp.isConnected) {
+        const result = await this.repository.signLetterThumbnail({ letterId, path, optimized: false }, { signal: operation?.signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
+        const safeSource = getPrivateMediaOriginalReadUrl(String(result?.signedUrl || ''));
+        const url = safeSource ? new URL(safeSource) : null;
+        if (url && image.isConnected && stamp.isConnected) {
           const key = `${letterId}:${path}`;
           this.letterStampPreviewCache ||= new Map();
-          this.letterStampPreviewCache.set(key, { expiresAt: Date.now() + 22 * 60 * 60 * 1000, promise: Promise.resolve(url.href) });
+          this.letterStampPreviewCache.set(key, { expiresAt: Date.now() + 50 * 60 * 1000, promise: Promise.resolve(url.href) });
           image.src = url.href;
           return;
         }
-      } catch { /* Se conserva el fallback visual si tampoco está disponible el original. */ }
+      } catch {
+        // Una cancelación o cambio de identidad no debe tocar el DOM de la cuenta anterior.
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
+      }
+      finally { operation?.finish(); }
     }
 
     image.remove();
     stamp.classList.remove('has-image', 'is-loading', 'is-pending-source');
   }
 
-  async hydrateLetterStampPreviews() {
-    const stamps = [...(this.root?.querySelectorAll?.('.letter-stamp[data-letter-id][data-image-path]') || [])];
+  async hydrateLetterStampPreviews(addedNodes = null) {
+    const selector = '.letter-stamp[data-letter-id][data-image-path]';
+    const stampSet = new Set();
+    if (Array.isArray(addedNodes)) {
+      for (const node of addedNodes) {
+        if (!node || node.nodeType !== 1) continue;
+        if (node.matches?.(selector)) stampSet.add(node);
+        for (const stamp of node.querySelectorAll?.(selector) || []) stampSet.add(stamp);
+      }
+    } else {
+      for (const stamp of this.root?.querySelectorAll?.(selector) || []) stampSet.add(stamp);
+    }
+    const stamps = [...stampSet];
     if (!stamps.length || typeof this.repository?.signLetterImage !== 'function') return;
+    const previewGeneration = this._letterStampPreviewGeneration || 0;
     this.letterStampPreviewCache ||= new Map();
     const pattern = /^letters\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i;
-    const expectedOrigin = (() => { try { return new URL(APP_CONFIG.supabaseUrl).origin; } catch { return ''; } })();
 
     const hydrateOne = async stamp => {
       if (!stamp.isConnected || stamp.dataset.previewRequested === 'true') return;
-      if (stamp.querySelector('img') && !stamp.dataset.suspendedSrc) return;
-      const suspendedSource = String(stamp.dataset.suspendedSrc || '');
-      if (suspendedSource) {
-        const restored = document.createElement('img');
-        restored.alt = ''; restored.width = 96; restored.height = 96;
-        restored.loading = 'eager'; restored.decoding = 'async';
-        restored.fetchPriority = stamp.dataset.previewVisible === 'true' ? 'auto' : 'low';
-        restored.referrerPolicy = 'no-referrer';
-        stamp.append(restored);
-        stamp.classList.add('has-image', 'is-loading');
-        stamp.classList.remove('is-pending-source');
-        stamp.dataset.previewRequested = 'true';
-        delete stamp.dataset.suspendedSrc;
-        restored.src = suspendedSource;
-        return;
-      }
+      if (stamp.querySelector('img')) return;
       const letterId = String(stamp.dataset.letterId || '');
       const path = String(stamp.dataset.imagePath || '');
       const match = path.match(pattern);
@@ -278,29 +314,34 @@ export class AppEventCoordinatorController {
       const key = `${letterId}:${path}`;
       let entry = this.letterStampPreviewCache.get(key);
       if (!entry || entry.expiresAt <= Date.now()) {
-        entry = { expiresAt: Date.now() + 30_000, promise: null };
+        const owner = captureSessionSnapshot(this.session);
+        const operation = this.operationRegistry?.begin(`media:stamp:${key}`);
+        entry = { expiresAt: Date.now() + 30_000, promise: null, operation };
         entry.promise = Promise.resolve().then(async () => {
           const payload = { letterId, path };
+          const options = { signal: operation?.signal };
           let result;
           if (typeof this.repository.signLetterThumbnail === 'function') {
-            try { result = await this.repository.signLetterThumbnail(payload); }
-            catch {
-              try { result = await this.repository.signLetterThumbnail({ ...payload, optimized: false }); }
-              catch { result = await this.repository.signLetterImage(payload); }
+            try { result = await this.repository.signLetterThumbnail(payload, options); }
+            catch (error) {
+              if (operation?.signal.aborted) throw error;
+              try { result = await this.repository.signLetterThumbnail({ ...payload, optimized: false }, options); }
+              catch (fallbackError) {
+                if (operation?.signal.aborted) throw fallbackError;
+                result = await this.repository.signLetterImage(payload, options);
+              }
             }
-          } else result = await this.repository.signLetterImage(payload);
-          const source = String(result?.signedUrl || '');
-          const url = new URL(source);
-          const allowedPath = url.pathname.startsWith('/storage/v1/object/sign/private-media/')
-            || url.pathname.startsWith('/storage/v1/render/image/sign/private-media/');
-          if (!expectedOrigin || url.protocol !== 'https:' || url.origin !== expectedOrigin || !allowedPath) return '';
-          entry.expiresAt = Date.now() + 22 * 60 * 60 * 1000;
-          return url.href;
-        }).catch(() => '');
+          } else result = await this.repository.signLetterImage(payload, options);
+          if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return '';
+          const safeSource = getPrivateMediaReadUrl(String(result?.signedUrl || ''));
+          if (!safeSource) return '';
+          entry.expiresAt = Date.now() + 50 * 60 * 1000;
+          return safeSource;
+        }).catch(() => '').finally(() => operation?.finish());
         this.letterStampPreviewCache.set(key, entry);
       }
       const source = await entry.promise;
-      if (!stamp.isConnected) return;
+      if (previewGeneration !== this._letterStampPreviewGeneration || !stamp.isConnected) return;
       if (!source) {
         stamp.dataset.previewRequested = 'false';
         stamp.classList.add('is-pending-source', 'is-loading');
@@ -319,7 +360,8 @@ export class AppEventCoordinatorController {
     };
 
     // Los sellos se observan durante toda su vida: al salir del viewport se
-    // libera el bitmap y al volver a entrar se restaura la URL privada.
+    // libera el bitmap; al volver a entrar se consulta la caché con TTL y, si
+    // la firma venció, se solicita una URL nueva en lugar de restaurar una URL antigua.
     if (typeof IntersectionObserver === 'function') {
       if (!this.letterStampPreviewObserver) {
         this.letterStampPreviewObserver = new IntersectionObserver(entries => {
@@ -336,15 +378,13 @@ export class AppEventCoordinatorController {
             if (stamp.dataset.previewVisible !== 'true') continue;
             const image = stamp.querySelector('img');
             if (image) {
-              const source = image.currentSrc || image.src || '';
-              if (source) stamp.dataset.suspendedSrc = source;
               image.remove();
             }
             stamp.dataset.previewRequested = 'false';
             stamp.dataset.previewQueued = 'false';
             stamp.classList.add('has-image', 'is-loading', 'is-pending-source');
           }
-          this.drainLetterStampPreviewQueue();
+          void this.drainLetterStampPreviewQueue();
         }, { root: null, rootMargin: '420px 0px', threshold: 0.01 });
       }
       for (const stamp of stamps) {
@@ -353,7 +393,18 @@ export class AppEventCoordinatorController {
         this.letterStampPreviewObserver.observe(stamp);
       }
       if (!this.letterStampMutationObserver && this.root && typeof MutationObserver === 'function') {
-        this.letterStampMutationObserver = new MutationObserver(() => queueMicrotask(() => this.hydrateLetterStampPreviews()));
+        this.letterStampMutationObserver = new MutationObserver(records => {
+          this._letterStampAddedNodes ||= new Set();
+          for (const record of records) for (const node of record.addedNodes || []) this._letterStampAddedNodes.add(node);
+          if (this._letterStampMutationQueued) return;
+          this._letterStampMutationQueued = true;
+          queueMicrotask(() => {
+            this._letterStampMutationQueued = false;
+            const nodes = [...this._letterStampAddedNodes];
+            this._letterStampAddedNodes.clear();
+            if (nodes.length) void this.hydrateLetterStampPreviews(nodes);
+          });
+        });
         this.letterStampMutationObserver.observe(this.root, { childList: true, subtree: true });
       }
       return;
@@ -367,7 +418,7 @@ export class AppEventCoordinatorController {
       stamp.dataset.previewQueued = 'true';
       this.letterStampPreviewQueue.push({ stamp, hydrate: hydrateOne });
     }
-    this.drainLetterStampPreviewQueue();
+    void this.drainLetterStampPreviewQueue();
   }
 
   observeLetterBodyImages() {
@@ -387,8 +438,19 @@ export class AppEventCoordinatorController {
         }
       }, { root: null, rootMargin: '120px 0px', threshold: 0.01 });
     }
-    const observeNewImages = () => {
-      for (const image of this.root.querySelectorAll('.letter-image-frame img[data-image-path]')) {
+    const observeNewImages = (addedNodes = null) => {
+      const selector = '.letter-image-frame img[data-image-path]';
+      const images = new Set();
+      if (Array.isArray(addedNodes)) {
+        for (const node of addedNodes) {
+          if (!node || node.nodeType !== 1) continue;
+          if (node.matches?.(selector)) images.add(node);
+          for (const image of node.querySelectorAll?.(selector) || []) images.add(image);
+        }
+      } else {
+        for (const image of this.root.querySelectorAll(selector)) images.add(image);
+      }
+      for (const image of images) {
         if (image.dataset.viewportObserved === 'true') continue;
         image.dataset.viewportObserved = 'true';
         this.letterBodyImageObserver.observe(image);
@@ -396,13 +458,25 @@ export class AppEventCoordinatorController {
     };
     observeNewImages();
     if (!this.letterBodyImageMutationObserver) {
-      this.letterBodyImageMutationObserver = new MutationObserver(() => observeNewImages());
+      this.letterBodyImageMutationObserver = new MutationObserver(records => {
+        this._letterBodyAddedNodes ||= new Set();
+        for (const record of records) for (const node of record.addedNodes || []) this._letterBodyAddedNodes.add(node);
+        if (this._letterBodyMutationQueued) return;
+        this._letterBodyMutationQueued = true;
+        queueMicrotask(() => {
+          this._letterBodyMutationQueued = false;
+          const nodes = [...this._letterBodyAddedNodes];
+          this._letterBodyAddedNodes.clear();
+          if (nodes.length) observeNewImages(nodes);
+        });
+      });
       this.letterBodyImageMutationObserver.observe(this.root, { childList: true, subtree: true });
     }
   }
 
   async drainLetterStampPreviewQueue() {
     if (this._drainingLetterStampPreviewQueue) return;
+    const previewGeneration = this._letterStampPreviewGeneration || 0;
     this._drainingLetterStampPreviewQueue = true;
     try {
       this.letterStampPreviewQueue ||= [];
@@ -415,7 +489,7 @@ export class AppEventCoordinatorController {
           const requests = [];
           for (const task of batch) {
             const stamp = task.stamp;
-            if (!stamp?.isConnected || stamp.dataset.previewRequested === 'true' || stamp.querySelector('img') || stamp.dataset.suspendedSrc) continue;
+            if (!stamp?.isConnected || stamp.dataset.previewRequested === 'true' || stamp.querySelector('img')) continue;
             const letterId = String(stamp.dataset.letterId || '');
             const path = String(stamp.dataset.imagePath || '');
             const match = path.match(pattern);
@@ -427,32 +501,34 @@ export class AppEventCoordinatorController {
             if (!cached || cached.expiresAt <= Date.now()) requests.push({ letterId, path, key });
           }
           if (requests.length) {
+            const owner = captureSessionSnapshot(this.session);
+            const operation = this.operationRegistry?.begin('media:stamp-batch');
             try {
-              const result = await this.repository.signLetterThumbnails(requests.map(({ letterId, path }) => ({ letterId, path })));
+              const result = await this.repository.signLetterThumbnails(
+                requests.map(({ letterId, path }) => ({ letterId, path })),
+                { signal: operation?.signal }
+              );
+              if (previewGeneration !== this._letterStampPreviewGeneration
+                || !isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
               const byKey = new Map((Array.isArray(result?.items) ? result.items : []).map(item => [`${item.letterId}:${item.path}`, String(item.signedUrl || '')]));
               for (const request of requests) {
                 const source = byKey.get(request.key) || '';
-                let safeSource = '';
-                try {
-                  const url = new URL(source);
-                  const expectedOrigin = new URL(APP_CONFIG.supabaseUrl).origin;
-                  if (url.protocol === 'https:' && url.origin === expectedOrigin
-                    && (url.pathname.startsWith('/storage/v1/render/image/sign/private-media/')
-                      || url.pathname.startsWith('/storage/v1/object/sign/private-media/'))) safeSource = url.href;
-                } catch { /* Se deja que el firmador individual intente como respaldo. */ }
-                if (safeSource) this.letterStampPreviewCache.set(request.key, { expiresAt: Date.now() + 22 * 60 * 60 * 1000, promise: Promise.resolve(safeSource) });
+                const safeSource = getPrivateMediaReadUrl(source);
+                if (safeSource) this.letterStampPreviewCache.set(request.key, { expiresAt: Date.now() + 50 * 60 * 1000, promise: Promise.resolve(safeSource) });
               }
             } catch { /* El fallback por tarjeta mantiene la compatibilidad con errores o despliegues antiguos. */ }
+            finally { operation?.finish(); }
           }
         }
+        if (previewGeneration !== this._letterStampPreviewGeneration) break;
         await Promise.all(batch.map(async task => {
           try { await task.hydrate(task.stamp); }
-          finally { task.stamp.dataset.previewQueued = 'false'; }
+          finally { if (task.stamp?.dataset) task.stamp.dataset.previewQueued = 'false'; }
         }));
       }
     } finally {
       this._drainingLetterStampPreviewQueue = false;
-      if (this.letterStampPreviewQueue?.length) queueMicrotask(() => this.drainLetterStampPreviewQueue());
+      if (this.letterStampPreviewQueue?.length) queueMicrotask(() => { void this.drainLetterStampPreviewQueue(); });
     }
   }
 

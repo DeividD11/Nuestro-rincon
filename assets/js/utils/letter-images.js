@@ -14,15 +14,12 @@ export function renderLetterBodyHtml(html = '', options = {}) {
     if (!parent) return;
     const frame = doc.createElement('span');
     frame.className = 'letter-image-frame';
-    frame.setAttribute('role', 'group');
-    frame.setAttribute('aria-label', `Imagen adjunta${images.length > 1 ? ` ${index + 1}` : ''}`);
     const placeholder = showPlaceholder ? doc.createElement('span') : null;
     if (placeholder) {
       placeholder.className = 'letter-image-placeholder';
       placeholder.setAttribute('aria-hidden', 'true');
       placeholder.innerHTML = '<span class="letter-image-placeholder-icon">▧</span><span class="letter-image-placeholder-label">Cargando imagen…</span>';
     }
-    image.setAttribute('alt', '');
     image.setAttribute('loading', eagerImages || index === 0 ? 'eager' : 'lazy');
     image.setAttribute('decoding', eagerImages ? 'sync' : 'async');
     if (eagerImages || index === 0) image.setAttribute('fetchpriority', 'high');
@@ -38,12 +35,11 @@ export function renderLetterBodyHtml(html = '', options = {}) {
   return doc.body.innerHTML;
 }
 
-/** El editor conserva las imágenes como nodos editables, pero nunca muestra el filename. */
+/** El editor conserva las alternativas escritas por la persona y nunca muestra el nombre local del archivo. */
 export function renderEditorBodyHtml(html = '') {
   const doc = new DOMParser().parseFromString(sanitizeRichHtml(html), 'text/html');
   const images = [...doc.body.querySelectorAll('img[data-image-path]')];
   images.forEach((image, index) => {
-    image.setAttribute('alt', '');
     image.classList.add('letter-editor-image', 'is-loading');
     image.setAttribute('loading', index === 0 ? 'eager' : 'lazy');
     image.setAttribute('decoding', 'async');

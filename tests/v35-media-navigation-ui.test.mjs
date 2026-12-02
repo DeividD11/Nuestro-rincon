@@ -7,13 +7,14 @@ const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 test('avatars e imágenes de cartas utilizan el mismo cliente de carga privada con diagnóstico HTTP', async () => {
   const helper = await read('../assets/js/services/private-media-upload.js');
   const settings = await read('../assets/js/controllers/settings-controller.js');
+  const avatarService = await read('../assets/js/services/profile-avatar-service.js');
   const drafts = await read('../assets/js/controllers/draft-controller.js');
   assert.match(helper, /method:\s*'PUT'/);
   assert.match(helper, /credentials:\s*'omit'/);
   assert.match(helper, /MEDIA_UPLOAD_HTTP_/);
   assert.match(helper, /target\.origin !== expectedOrigin/);
-  assert.match(settings, /uploadPrivateMedia\(media\.uploadUrl, image\)/);
-  assert.match(drafts, /uploadPrivateMedia\(media\.uploadUrl, processed\)/);
+  assert.match(avatarService, /uploadPrivateMedia\(media\.uploadUrl, image, \{ signal \}\)/);
+  assert.match(drafts, /uploadPrivateMedia\(media\.uploadUrl, processed, \{ signal \}\)/);
   assert.doesNotMatch(settings, /fetch\(media\.uploadUrl/);
   assert.doesNotMatch(drafts, /fetch\(media\.uploadUrl/);
 });

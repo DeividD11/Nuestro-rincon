@@ -74,8 +74,12 @@ test('la instantánea del esquema se obtiene del historial real y no de un esque
   const projectReadme = await read('../README.md');
   assert.match(schemaReadme, /supabase db dump --remote="\$NR_SCHEMA_SOURCE_DATABASE_URL"/);
   assert.doesNotMatch(schemaReadme, /supabase db dump --linked/);
-  assert.match(projectReadme, /25 migraciones/);
-  assert.match(projectReadme, /letters-api` v11/);
+  const baseline = await read('../docs/REMOTE_BASELINE.md');
+  assert.match(projectReadme, /docs\/REMOTE_BASELINE\.md/);
+  assert.doesNotMatch(projectReadme, /25 migraciones/);
+  assert.match(baseline, /El ledger remoto contiene \*\*28 entradas\*\*/);
+  assert.match(projectReadme, /funciones principales de autenticación y correspondencia están activas en producción/);
+  assert.match(baseline, /`letters-api` \| ACTIVE, v18/);
 });
 
 
@@ -267,7 +271,7 @@ test('el tema se aplica antes de los estilos y cubre login, registro y recuperac
   assert.match(boot, /nuestro-rincon:theme:last/);
   assert.match(boot, /prefers-color-scheme: dark/);
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
-  assert.match(events, /systemThemeMedia\?\.addEventListener\?\.\('change'[\s\S]*applyTheme\('system'/);
+  assert.match(events, /listen\(this\.systemThemeMedia, 'change',[\s\S]*applyTheme\('system'/);
   assert.match(css, /html\[data-theme="dark"\] \.auth-page/);
   assert.match(css, /html\[data-theme="dark"\] \.auth-card/);
   assert.match(css, /html\[data-theme="dark"\] \.auth-card \.field input/);

@@ -1,0 +1,46 @@
+name: Programar limpieza de Storage privado
+
+on:
+  schedule:
+    - cron: '11 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-private-media-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: supabase-media-cleanup
+    env:
+      SUPABASE_URL: ${{ vars.NR_SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.NR_SUPABASE_PUBLISHABLE_KEY }}
+      NR_MEDIA_CLEANUP_TOKEN: ${{ secrets.NR_MEDIA_CLEANUP_TOKEN }}
+    steps:
+      - name: Validar configuración sin mostrar secretos
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+          test -n "$NR_MEDIA_CLEANUP_TOKEN"
+          node --input-type=module -e "const u = new URL(process.env.SUPABASE_URL); if (u.protocol !== 'https:' || !/^[a-z0-9]{20}\.supabase\.co$/.test(u.hostname) || u.pathname !== '/' || u.search || u.hash) process.exit(1); if (!/^[A-Za-z0-9_-]{40,256}$/.test(process.env.NR_MEDIA_CLEANUP_TOKEN)) process.exit(1);"
+      - name: Descubrir y procesar objetos privados huérfanos
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 5 --max-time 120 \
+            --config - <<EOF
+          url = "$SUPABASE_URL/functions/v1/media-cleanup-worker"
+          request = "POST"
+          header = "apikey: $SUPABASE_PUBLISHABLE_KEY"
+          header = "Authorization: Bearer $NR_MEDIA_CLEANUP_TOKEN"
+          header = "Content-Type: application/json"
+          data = "{}"
+          EOF

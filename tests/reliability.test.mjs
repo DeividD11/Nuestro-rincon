@@ -45,8 +45,9 @@ test('el borrador se respalda localmente al salir y se reanuda al volver a abrir
   const api = await read('../assets/js/services/api-client.js');
   assert.match(controller, /persistEmergencyDraft\(/);
   assert.match(controller, /restoreEmergencyDraft\(/);
-  assert.match(controller, /addEventListener\('pagehide'/);
-  assert.match(controller, /addEventListener\('beforeunload'/);
+  const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
+  assert.match(events, /listen\(window, 'pagehide'/);
+  assert.match(events, /listen\(window, 'beforeunload'/);
   assert.match(controller, /visibilitychange/);
   assert.match(controller, /syncPendingLocalDrafts\(/);
   assert.match(controller, /getLocalDraftsForUser/);
@@ -142,8 +143,8 @@ test('el diseño cubre los siete anchos requeridos y no renderiza el enlace de s
     { width: 2560, rule: /@media \(min-width: 2200px\)/ }
   ];
   for (const item of widths) assert.match(css, item.rule, `Falta una regla para ${item.width}px`);
-  assert.doesNotMatch(appView, /skip-link|Saltar al contenido principal/i);
-  assert.doesNotMatch(css, /skip-link|Saltar al contenido principal/i);
+  assert.match(appView, /<a class="skip-link" href="#main-content">Saltar al contenido principal<\/a>/);
+  assert.match(css, /\.skip-link:focus-visible/);
 });
 
 
@@ -174,7 +175,7 @@ test('la sesión revocada se valida globalmente y las pestañas comparten el eve
   assert.match(controller, /activeIntervalMs: 5 \* 60_000/);
   assert.match(controller, /idleIntervalMs: 15 \* 60_000/);
   assert.match(controller, /BroadcastChannel\('nuestro-rincon-session-events'\)/);
-  assert.match(session, /this\.sessionId = payload\.sessionId/);
+  assert.match(session, /this\.sessionId = String\(payload\.sessionId\)/);
   assert.match(session, /this\.sessionId = null/);
   assert.match(auth, /sessionId: session\.sessionId/);
 });

@@ -70,27 +70,6 @@ export async function hmacSha256Hex(value: string): Promise<string> {
   return [...signature].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** Public Broadcast carrying only an invalidation signal; the topic is a server-derived HMAC capability. */
-export async function broadcastPublicRealtime(topic: string, event: string, payload: Record<string, unknown>): Promise<void> {
-  if (!/^nr-notifications-v1-[a-f0-9]{64}$/.test(topic) || !/^[a-z0-9_-]{1,80}$/.test(event)) {
-    throw new Error('REALTIME_BROADCAST_INPUT_INVALID');
-  }
-  const secret = getSecretKey();
-  const endpoint = `${requiredEnv('SUPABASE_URL').replace(/\/$/, '')}/realtime/v1/api/broadcast/${encodeURIComponent(topic)}/events/${encodeURIComponent(event)}`;
-  const headers = new Headers({ apikey: secret.key, 'Content-Type': 'application/json' });
-  if (secret.legacy) headers.set('Authorization', `Bearer ${secret.key}`);
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST', headers, body: JSON.stringify(payload), cache: 'no-store',
-      signal: AbortSignal.timeout(3500)
-    });
-  } catch {
-    throw new Error('REALTIME_BROADCAST_NETWORK_ERROR');
-  }
-  if (!response.ok) throw new Error(`REALTIME_BROADCAST_HTTP_${response.status}`);
-}
-
 export async function hashPassword(password: string): Promise<string> {
   if (password.length < 12 || password.length > 128) throw new Error('PASSWORD_POLICY');
   const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -407,10 +386,16 @@ export function sanitizeRichHtml(html: unknown): string {
       // después de comprobar acceso, carta base y propietario.
       const path = String(node.getAttribute?.('data-image-path') || '').trim();
       if (!/^letters\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(path)) return '';
-      // No persistir nombres locales de archivo en alt: la interfaz usa un
-      // texto genérico y placeholders visuales hasta terminar la decodificación.
-      const alt = encode('Imagen adjunta');
-      return `<img data-image-path="${encode(path)}" alt="${alt}">`;
+      // Conserva únicamente una descripción accesible escrita por la persona.
+      // El valor se normaliza y codifica; nunca se deriva del nombre local.
+      const alt = encode(String(node.getAttribute?.('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 300));
+      const dimensions = ['width', 'height'].map(name => {
+        const value = Number(node.getAttribute?.(name));
+        return Number.isSafeInteger(value) && value > 0 && value <= 2048
+          ? ` ${name}="${value}"`
+          : '';
+      }).join('');
+      return `<img data-image-path="${encode(path)}" alt="${alt}"${dimensions}>`;
     }
     const children = [...(node.childNodes || [])].map(walk).join('');
     if (!allowedTags.has(tag)) return children;

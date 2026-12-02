@@ -13,7 +13,7 @@ Se aceptan JPG/JPEG, PNG y WebP. El navegador decodifica y rasteriza la imagen a
 
 ## Miniaturas de cartas
 
-La versión local v36 añade `firstImageUrl` a los resúmenes de las cartas. `letters-api` busca la primera etiqueta `img` en el contenido sanitizado, valida que su ruta corresponda al ID de la carta o a su carta padre (en respuestas) y que el segundo segmento de la ruta sea el remitente. Solo entonces genera una URL privada de lectura por 24 horas. Se genera una miniatura por carta, aunque tenga varias imágenes; el orden del HTML conserva el orden en que fueron insertadas. La firma se limita a seis cartas concurrentes por petición para no lanzar una ráfaga de llamadas a Storage. El frontend valida origen y ruta antes de insertar la imagen en `letter-stamp`; ante un error, queda visible el icono normal.
+La versión local v36 añade `firstImageUrl` a los resúmenes de las cartas. `letters-api` busca la primera etiqueta `img` en el contenido sanitizado, valida que su ruta corresponda al ID de la carta o a su carta padre (en respuestas) y que el segundo segmento de la ruta sea el remitente. Solo entonces genera una URL privada de lectura por un máximo de 1 hora. Se genera una miniatura por carta, aunque tenga varias imágenes; el orden del HTML conserva el orden en que fueron insertadas. La firma se limita a seis cartas concurrentes por petición para no lanzar una ráfaga de llamadas a Storage. El frontend valida origen y ruta antes de insertar la imagen en `letter-stamp`; ante un error, queda visible el icono normal.
 
 Este cambio requiere publicar la nueva fuente de `letters-api` que viene dentro del ZIP. La función remota comprobada en la línea base sigue siendo v11; no se desplegó automáticamente durante esta entrega. No requiere cambio SQL ni hacer público el bucket. Supabase documenta que los archivos en buckets privados solo deben servirse mediante URLs firmadas temporales o peticiones autenticadas ([Serving assets from Storage](https://supabase.com/docs/guides/storage/serving/downloads)).
 
@@ -56,7 +56,7 @@ No es necesario desplegar `auth-api` para este cambio. La publicación remota de
 - Avatares: `{userId}/avatars/{randomUuid}.{ext}`.
 - PostgreSQL conserva la ruta de cada imagen dentro del HTML sanitizado y `avatar_path` en `user_profiles`; no conserva URLs firmadas.
 - `letters-api` valida la sesión de la aplicación, la pertenencia de la persona a la carta o conversación, el estado de borrador/respuesta y el prefijo asociado al usuario antes de emitir una URL de subida o lectura.
-- Las URLs de subida son firmadas y de duración limitada. Las URLs de lectura se firman por 24 horas cuando la carta/perfil se recupera.
+- Las URLs de subida son firmadas y de duración limitada. Las URLs de lectura se firman por un máximo de 1 hora cuando la carta/perfil se recupera.
 - La clave de servicio solo se utiliza dentro de la Edge Function. Las claves nuevas `sb_secret_*` se envían únicamente en `apikey`; solo la clave JWT `service_role` heredada se usa también como `Authorization: Bearer`. No se incluye ninguna clave de servidor en HTML, JavaScript, GitHub Actions ni en el ZIP del frontend.
 - El bucket es privado. No se crean políticas públicas de Storage ni se exponen rutas `/object/public/`.
 - Al cambiar un avatar, el backend guarda primero la nueva ruta y luego intenta eliminar el objeto anterior. Si falla la limpieza, la imagen antigua permanece privada y no se muestra en el perfil.
@@ -75,7 +75,7 @@ Con dos cuentas distintas, comprueba como mínimo:
 
 ## Límites conocidos
 
-- El código local no incluye un recolector periódico de objetos huérfanos. Si se obtiene una URL de subida y la operación se abandona antes de asociar la imagen al contenido, el objeto puede permanecer en el bucket privado sin mostrarse en la aplicación. Debe programarse una política de limpieza después de auditar los tiempos de vida de borradores y respuestas locales.
+- El parche local añade un recolector diario para objetos de `private-media` que superen treinta días y no aparezcan referenciados en `letters.body`, `letter_versions.body_snapshot` o `user_profiles.avatar_path`. La detección solo incorpora rutas conocidas de adjuntos/avatares y vuelve a comprobar referencias al reclamar cada job. La eliminación se realiza por Storage API, con cola `SKIP LOCKED` y reintentos. No se activa en producción hasta desplegar migraciones/worker y configurar `NR_MEDIA_CLEANUP_TOKEN` tanto en Supabase como en el Environment `supabase-media-cleanup` de GitHub.
 - Los URLs firmados de lectura son credenciales temporales: cualquier persona que reciba uno puede utilizarlo mientras siga vigente. No los copies ni los publiques. La rotación de la clave de firma puede invalidar URLs firmadas, pero no se revocan individualmente.
 - Las imágenes se almacenan como archivos privados separados; no están cifradas de extremo a extremo. El servidor de Supabase puede procesarlas y servirlas mediante URL firmada.
 - La exportación HTML de una carta puede contener URLs firmadas que expiran; el archivo exportado no es un paquete autónomo de imágenes.
@@ -152,3 +152,7 @@ El pseudo-elemento circular se posiciona en `left: 50%` y `top: 50%`, y utiliza 
 - El spinner de `user-mini` utiliza `letter-stamp-centered-spin`, manteniendo `translate(-50%, -50%)` durante toda la rotación y respetando `prefers-reduced-motion`.
 
 No hay cambios de esquema, permisos, Storage o Edge Functions en esta versión.
+
+## Caducidad de URL firmada — candidato de remediación
+
+El candidato limita las URLs privadas de lectura a 3.600 segundos y las cachés de firma del navegador/backend a un máximo conservador de 50 minutos. El perfil devuelve `avatarUrlExpiresAt` con la expiración real del token (incluso cuando el backend reutiliza una firma cacheada) y las vistas solicitan una firma nueva cuando vence el token o falla una imagen; el nodo de avatar no debe conservar indefinidamente un enlace ya caducado. La versión remota todavía puede servir URLs de 24 horas hasta desplegar el backend actualizado. Revisa `docs/REMEDIATION_STATUS.md` y ejecuta la prueba de re-firma con dos cuentas antes de publicar.

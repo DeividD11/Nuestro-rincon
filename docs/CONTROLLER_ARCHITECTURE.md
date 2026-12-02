@@ -46,7 +46,7 @@ Configuración actual:
 
 El backoff duplica el intervalo de base después de cada error, hasta su máximo. La próxima actividad puede adelantar un sondeo al intervalo activo, pero no elimina la protección del backoff. Los sondeos se suspenden al cerrar sesión y se recrean con la nueva identidad. La actualización de notificaciones fusiona los registros nuevos con las páginas ya cargadas y actualiza solo el indicador cuando la persona está en otra sección: no reconstruye el editor o la página que está utilizando.
 
-Las notificaciones usan Broadcast Realtime como señal de invalidación, con un tópico HMAC distinto para cada sesión opaca validada por `letters-api`. No se envía contenido privado por el canal: después de la señal, el cliente vuelve a consultar la bandeja mediante la Edge Function autenticada. El socket se pausa al ocultar la pestaña; `AdaptivePoller` solo realiza lecturas cuando Realtime no está conectado y actúa como respaldo.
+Las notificaciones usan `AdaptivePoller` como transporte principal. Cada lectura pasa por `letters-api` y valida la sesión opaca. El intervalo es de 30 segundos con actividad y 2 minutos tras 90 segundos de inactividad; el sondeo se detiene al ocultar la pestaña, perder conectividad o invalidar la sesión. No se abre un WebSocket público de Realtime.
 
 ## Cambio de nombre visible transaccional
 

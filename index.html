@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#f4eee5">
   <meta name="description" content="Nuestro Rincón: un espacio privado para conservar cartas y recuerdos compartidos.">
   <meta name="color-scheme" content="light dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiqbmuubpbmxqvtkcdhq.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiqbmuubpbmxqvtkcdhq.supabase.co; connect-src 'self' https://*.supabase.co; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <link rel="preconnect" href="https://tiqbmuubpbmxqvtkcdhq.supabase.co" crossorigin>
-  <link rel="dns-prefetch" href="https://tiqbmuubpbmxqvtkcdhq.supabase.co">
   <title>Nuestro Rincón — Correspondencia privada</title>
   <link rel="icon" href="./assets/icons/mark.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
+  <!-- Intencionalmente síncrono: aplica el tema antes del primer render para evitar un destello de tema incorrecto. -->
   <script src="./assets/js/theme-boot.js"></script>
   <link rel="stylesheet" href="./assets/css/app.css">
   <link rel="stylesheet" href="./assets/css/app-components.css">
@@ -29,7 +30,7 @@
 </head>
 <body>
   <div id="app" class="app-root">
-    <div class="boot-screen" role="status"><span class="brand-seal">N</span><p>Abriendo nuestro rincón…</p></div>
+    <div class="boot-screen" role="status"><span class="brand-seal" aria-hidden="true">N</span><p>Abriendo nuestro rincón…</p></div>
   </div>
   <div id="app-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="app-alert-announcer" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>

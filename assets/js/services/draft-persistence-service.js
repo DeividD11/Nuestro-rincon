@@ -1,5 +1,6 @@
 import { putLocalDraft, getLocalDraft, deleteLocalDraft } from './local-drafts.js';
 import { plainTextFromHtml } from '../utils/dom.js';
+import { captureSessionSnapshot, isCurrentSession } from '../utils/session-context.js';
 
 /** Persistencia local y recuperación de borradores; recibe el contexto compartido de la aplicación. */
 export function hasDraftBody(controller, body) {
@@ -62,21 +63,24 @@ export function readEmergencyDraft(controller, expectedKey = null) {
     }
 
 export async function restoreEmergencyDraft(controller) {
-      const userId = controller.session?.user?.id;
+      const owner = captureSessionSnapshot(controller.session);
+      const userId = owner?.userId;
       if (!userId) return;
       const draft = controller.readEmergencyDraft();
-      if (!draft) return;
+      if (!draft || !isCurrentSession(controller.session, owner)) return;
       if (!draft.letterId && !controller.hasDraftBody(draft.body)) {
         await controller.clearEmptyNewDraft(draft.key);
         return;
       }
+      if (!isCurrentSession(controller.session, owner)) return;
       if (draft.key.startsWith(`${userId}:`)) controller.localDraftKey = draft.key;
       await putLocalDraft(draft);
     }
 
 export async function hydrateEditorFromLocal(controller, storageKey, identity) {
+      const owner = captureSessionSnapshot(controller.session);
       const local = await getLocalDraft(storageKey);
-      if (!local || (local.editingSent === true && controller.state.editor?.editingSent !== true)
+      if (!isCurrentSession(controller.session, owner) || !local || (local.editingSent === true && controller.state.editor?.editingSent !== true)
         || controller.state.route !== 'write' || controller.state.editor?.creationRequestId !== identity) return;
       const emergency = controller.readEmergencyDraft(storageKey);
       const newest = [local, emergency].filter(Boolean)
@@ -90,7 +94,7 @@ export async function hydrateEditorFromLocal(controller, storageKey, identity) {
     }
 
 export function flushDraftOnExit(controller) {
-      if (!controller.state.editor) return;
+      if (!controller.session?.user?.id || !controller.state.editor) return;
       const editingSent = controller.state.editor.editingSent === true;
       const snapshot = { ...controller.state.editor, ...controller.readEditorFromDom(), saving: false, saved: false, pendingSync: !editingSent, localOnly: true };
       if (!snapshot.letterId && !controller.hasDraftBody(snapshot.body)) return;

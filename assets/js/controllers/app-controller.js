@@ -11,6 +11,8 @@ import { AppInitializationController } from './app-initialization-controller.js'
 import { AppEventCoordinatorController } from './app-event-coordinator-controller.js';
 import { SessionLifecycleController } from './session-lifecycle-controller.js';
 import { DraftSyncQueue } from '../services/draft-sync-queue.js';
+import { OperationRegistry } from '../utils/operation-registry.js';
+import { LruTtlCache } from '../utils/lru-ttl-cache.js';
 
 export class AppController {
   constructor({ root, session, repository }) {
@@ -28,6 +30,10 @@ export class AppController {
     this.pendingDraftSyncRetryKeys = new Set();
     this.draftSyncRetryTimer = null;
     this.draftSyncQueue = new DraftSyncQueue();
+    this.operationRegistry = new OperationRegistry();
+    this._initializationPromise = null;
+    this._initialized = false;
+    this._pendingLocalDraftPersists = new Set();
     this.draftIdentity = new Map();
     // Un borrador descartado no debe resucitar por una sincronización pendiente.
     this.discardedDraftIds = new Set();
@@ -35,8 +41,8 @@ export class AppController {
     // vuelva a crear un borrador después de que la persona lo haya eliminado.
     this.discardedLocalDraftKeys = new Set();
     this._bulkPurgingTrash = false;
+    this._bulkDiscardingDrafts = false;
     this.notificationPoller = null;
-    this.notificationRealtime = null;
     this._notificationRefreshInFlight = null;
     this._notificationRefreshRequested = false;
     this.sessionPoller = null;
@@ -56,7 +62,12 @@ export class AppController {
     this.searchRequestId = 0;
     this.letterThreadCache = new Map();
     this.pendingLetterActions = new Set();
-    this.letterStampPreviewCache = new Map();
+    this.letterStampPreviewCache = new LruTtlCache({ maxEntries: 160 });
+    this._letterStampAddedNodes = new Set();
+    this._letterStampMutationQueued = false;
+    this._letterStampPreviewGeneration = 0;
+    this._letterBodyAddedNodes = new Set();
+    this._letterBodyMutationQueued = false;
     this.paginationObserver = null;
     this.editorInputVersion = 0;
     this.systemThemeMedia = window.matchMedia?.('(prefers-color-scheme: dark)') || null;

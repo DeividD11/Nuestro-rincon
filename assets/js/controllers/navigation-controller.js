@@ -95,9 +95,12 @@ export class NavigationController {
           putLocalDraft({ key: storageKey, ...snapshot, editingSent: true, localOnly: true, pendingSync: false, savedAt: snapshot.savedAt || new Date().toISOString() }).catch(() => {});
         } else if (snapshot.parentLetterId && this.hasDraftBody(snapshot.body)) {
           const replySnapshot = { ...snapshot, key: storageKey, saved: true, saving: false, localOnly: true, pendingSync: false, savedAt: snapshot.savedAt || new Date().toISOString() };
-          putLocalDraft(replySnapshot).then(() => this.loadLocalReplyDrafts?.()).then(() => {
+          const pendingReplyPersist = putLocalDraft(replySnapshot).then(() => this.loadLocalReplyDrafts?.());
+          this._pendingLocalDraftPersists ||= new Set();
+          this._pendingLocalDraftPersists.add(pendingReplyPersist);
+          pendingReplyPersist.then(() => {
             if (this.state.route === 'drafts') this.renderListResultsOnly();
-          }).catch(() => {});
+          }).catch(() => {}).finally(() => this._pendingLocalDraftPersists.delete(pendingReplyPersist));
         } else if (snapshot.letterId || this.hasDraftBody(snapshot.body)) {
           if (route === 'drafts' && !snapshot.parentLetterId) {
             this.state.localDraftPreview = {
@@ -346,7 +349,7 @@ export class NavigationController {
     applyRouteData(route, data) {
       if (route === 'home') {
         this.state.dashboard = data.dashboard || this.state.dashboard;
-        this.state.notifications = data.notifications?.items || this.state.notifications;
+        this.state.notifications = this.applyPendingNotificationReadStates?.(data.notifications?.items || []) || data.notifications?.items || this.state.notifications;
         this.state.notificationPagination = {
           cursor: data.notifications?.nextCursor || null,
           loadedCount: Number(data.notifications?.loaded ?? data.notifications?.items?.length ?? 0),
@@ -366,7 +369,7 @@ export class NavigationController {
           hasMore: Boolean(data.letters?.hasMore), loading: false
         };
       } else if (route === 'notifications') {
-        this.state.notifications = data.notifications?.items || [];
+        this.state.notifications = this.applyPendingNotificationReadStates?.(data.notifications?.items || []) || data.notifications?.items || [];
         this.state.notificationPagination = {
           cursor: data.notifications?.nextCursor || null,
           loadedCount: Number(data.notifications?.loaded ?? data.notifications?.items?.length ?? 0),
@@ -389,8 +392,10 @@ export class NavigationController {
         const incomingProfile = data.settings?.profile || previousProfile;
         const sameAvatarPath = Boolean(previousProfile.avatarPath)
           && String(previousProfile.avatarPath) === String(incomingProfile.avatarPath || '');
+        const previousAvatarExpiry = Date.parse(previousProfile.avatarUrlExpiresAt || '');
+        const previousAvatarUrlFresh = Number.isFinite(previousAvatarExpiry) && previousAvatarExpiry > Date.now() + 60_000;
         const canReuseAvatarImage = sameAvatarPath
-          && (Boolean(previousProfile.previewUrl) || this.view?.avatarNodeCache?.hasSidebarImage?.(previousProfile));
+          && (Boolean(previousProfile.previewUrl) || (previousAvatarUrlFresh && this.view?.avatarNodeCache?.hasSidebarImage?.(previousProfile)));
         this.state.profile = sameAvatarPath
           ? {
               ...incomingProfile,
@@ -398,7 +403,10 @@ export class NavigationController {
               // el nodo desapareció o falló, aceptar la nueva URL firmada.
               avatarUrl: canReuseAvatarImage
                 ? (previousProfile.avatarUrl || incomingProfile.avatarUrl || null)
-                : (incomingProfile.avatarUrl || previousProfile.avatarUrl || null),
+                : (incomingProfile.avatarUrl || null),
+              avatarUrlExpiresAt: canReuseAvatarImage
+                ? (previousProfile.avatarUrlExpiresAt || incomingProfile.avatarUrlExpiresAt || null)
+                : (incomingProfile.avatarUrlExpiresAt || null),
               previewUrl: previousProfile.previewUrl || null
             }
           : { ...incomingProfile, previewUrl: incomingProfile.previewUrl || null };

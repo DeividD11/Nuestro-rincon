@@ -1,9 +1,12 @@
-import { putLocalDraft, getLocalDraft, deleteLocalDraft, deleteLocalDraftStrict, getLocalDraftsForUser } from '../services/local-drafts.js';
-import { plainTextFromHtml, sanitizeRichHtml, showToast, beginActionToast } from '../utils/dom.js';
+import { putLocalDraft, getLocalDraft, deleteLocalDraft, deleteLocalDraftStrict, deleteLocalDraftsStrict, getLocalDraftsForUserStrict } from '../services/local-drafts.js';
+import { plainTextFromHtml, sanitizeRichHtml, showToast, beginActionToast, showTextInputDialog } from '../utils/dom.js';
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { uploadPrivateMedia } from '../services/private-media-upload.js';
 import { syncDraftSnapshot } from '../services/draft-sync-service.js';
+import { moveDraftsToTrashInBatches } from '../services/draft-bulk-actions-service.js';
 import { hasDraftBody, clearEmptyNewDraft, emergencyDraftStorageKey, persistEmergencyDraft, readEmergencyDraft, restoreEmergencyDraft, hydrateEditorFromLocal, flushDraftOnExit, persistLocalDraft } from '../services/draft-persistence-service.js';
+import { waitForLocalDraftWrites } from '../services/local-drafts.js';
+import { captureSessionSnapshot, isCurrentSession } from '../utils/session-context.js';
 
 const DRAFT_SYNC_MIN_SPACING_MS = 8000;
 
@@ -11,9 +14,21 @@ export class DraftController {
     hasDraftBody(body) { return hasDraftBody(this, body); }
 
     async loadLocalReplyDrafts() {
-      const userId = this.session?.user?.id;
+      const owner = captureSessionSnapshot(this.session);
+      const userId = owner?.userId;
       if (!userId) { this.state.localReplyDrafts = []; return []; }
-      const drafts = await getLocalDraftsForUser(userId);
+      let drafts;
+      try {
+        drafts = await getLocalDraftsForUserStrict(userId);
+      } catch (error) {
+        if (!isCurrentSession(this.session, owner)) return [];
+        // La lista remota continúa disponible; informar el fallo evita
+        // presentar la ausencia de IndexedDB como si no hubiera respuestas locales.
+        showToast('No se pudieron recuperar las respuestas guardadas en este dispositivo. No se han eliminado.', 'error');
+        this.state.localReplyDrafts = [];
+        return [];
+      }
+      if (!isCurrentSession(this.session, owner)) return [];
       const replies = drafts.filter(item => item?.parentLetterId && item.editingSent !== true && this.hasDraftBody(item.body))
         .map(item => ({
           ...item,
@@ -135,6 +150,10 @@ export class DraftController {
 
     async addLetterImage(file) {
       if (!file || !this.state.editor) return;
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) return;
+      const operation = this.operationRegistry?.begin(`draft:image-upload:${crypto.randomUUID()}`);
+      const signal = operation?.signal;
       const editor = this.state.editor;
       if (!navigator.onLine) throw new Error('Conéctate a internet para adjuntar una imagen. Tu texto seguirá guardado localmente.');
       const editorNode = this.root.querySelector('#letter-editor');
@@ -143,6 +162,22 @@ export class DraftController {
       if (!plainTextFromHtml(current.body).trim()) throw new Error('Escribe primero algo en la carta antes de adjuntar una imagen.');
       const existingCount = editorNode.querySelectorAll('img[data-image-path]').length;
       if (existingCount >= 6) throw new Error('Cada carta admite hasta seis imágenes.');
+
+      // La descripción se solicita con el mismo diálogo accesible del proyecto.
+      // Un valor vacío conserva alt="" para imágenes decorativas; Cancelar
+      // interrumpe solo este adjunto y no altera el texto del borrador.
+      const requestedAlt = await showTextInputDialog({
+        title: 'Describe esta imagen',
+        message: 'Describe brevemente esta imagen para quien utilice un lector de pantalla. Deja el campo vacío si es decorativa.',
+        label: 'Descripción alternativa (opcional)',
+        placeholder: 'Describe lo que aparece en la imagen…',
+        maxLength: 300,
+        confirmLabel: 'Continuar',
+        cancelLabel: 'Cancelar',
+        icon: '✎'
+      });
+      if (requestedAlt === null || !isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) { operation?.finish(); return; }
+      const imageAlt = String(requestedAlt || '').replace(/\s+/g, ' ').trim().slice(0, 300);
 
       const feedback = beginActionToast('Preparando y subiendo la imagen…');
       let insertedImage = null;
@@ -188,24 +223,30 @@ export class DraftController {
         if (!editor.parentLetterId && !editor.letterId) {
           feedback.update('Guardando el borrador antes de adjuntar la imagen…');
           await this.saveDraft(true);
+          if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
           if (!this.state.editor?.letterId) throw new Error('No se pudo preparar el borrador en el servidor. Conservamos la copia local; vuelve a intentarlo.');
         }
         feedback.update('Comprimiendo y optimizando la imagen…');
-        const { prepareImageFile } = await import('../services/image-processing.js');
+        const { prepareImageFile, getPreparedImageDimensions } = await import('../services/image-processing.js');
         const processed = await prepareImageFile(file, { maxDimension: 1600, maxBytes: 3 * 1024 * 1024 });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
+        const dimensions = getPreparedImageDimensions(processed);
         const target = this.state.editor || editor;
         feedback.update('Preparando una carga privada y segura…');
         const media = await this.repository.prepareMediaUpload({
           kind: 'letter-image', letterId: target.letterId || null,
           parentLetterId: target.parentLetterId || null,
           mimeType: processed.type, fileSize: processed.size
-        });
+        }, { signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         feedback.update('Subiendo la imagen a tu espacio privado…');
-        await uploadPrivateMedia(media.uploadUrl, processed);
+        await uploadPrivateMedia(media.uploadUrl, processed, { signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         feedback.update('La imagen ya se subió. Preparando su vista previa…');
         const signed = await this.repository.signLetterImage({
           letterId: target.letterId || null, parentLetterId: target.parentLetterId || null, path: media.path
-        });
+        }, { signal });
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
         if (!editorNode.isConnected || !placeholder.isConnected) {
           feedback.dismiss();
           return;
@@ -213,7 +254,11 @@ export class DraftController {
 
         const image = document.createElement('img');
         insertedImage = image;
-        image.alt = 'Imagen adjunta';
+        image.alt = imageAlt;
+        if (dimensions?.width && dimensions?.height) {
+          image.width = dimensions.width;
+          image.height = dimensions.height;
+        }
         image.dataset.imagePath = media.path;
         image.className = 'letter-editor-image is-loading';
         image.loading = 'eager';
@@ -241,6 +286,7 @@ export class DraftController {
             image.addEventListener('load', resolve, { once: true });
             image.addEventListener('error', () => reject(new Error('No se pudo cargar la vista previa de la imagen.')), { once: true });
           });
+          if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
           if (image.naturalWidth === 0) throw new Error('No se pudo cargar la vista previa de la imagen.');
           image.classList.remove('is-loading', 'is-error');
           this.onInput({ target: editorNode });
@@ -252,6 +298,11 @@ export class DraftController {
           feedback.error('La imagen se subió, pero no se pudo mostrar su vista previa. Puedes volver a abrir la carta para reintentar la carga.');
         }
       } catch (error) {
+        if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) {
+          placeholder.remove();
+          feedback.dismiss();
+          return;
+        }
         placeholder.remove();
         if (caretParagraph.isConnected && editorNode.contains(caretParagraph)) {
           const nextRange = document.createRange();
@@ -265,7 +316,7 @@ export class DraftController {
         feedback.error(error.message || 'No se pudo insertar la imagen en la carta.');
         error.actionFeedbackShown = true;
         throw error;
-      }
+      } finally { operation?.finish(); }
     }
 
     async saveDraft(silent = false, options = {}) {
@@ -382,6 +433,7 @@ export class DraftController {
     }
 
     enqueueDraftSync(snapshot, storageKey, options = {}) {
+      if (this._bulkDiscardingDrafts) return Promise.resolve({ status: 'bulk_discarding' });
       // Los buffers de edición de cartas enviadas se guardan solo en IndexedDB;
       // nunca deben entrar al endpoint de creación/sincronización de borradores.
       if (snapshot?.editingSent === true) return Promise.resolve({ status: 'local', localOnly: true });
@@ -435,6 +487,7 @@ export class DraftController {
     }
 
     armDraftSyncRetryTimer() {
+      if (this._bulkDiscardingDrafts) return;
       if (!this.pendingDraftSyncRetryKeys?.size || !navigator.onLine || !this.session?.user?.id) return;
       window.clearTimeout(this.draftSyncRetryTimer);
       const delay = Math.max(250, Number(this.draftSyncNotBefore || 0) - Date.now());
@@ -445,6 +498,7 @@ export class DraftController {
     }
 
     async retryQueuedDraftSync() {
+      if (this._bulkDiscardingDrafts) return;
       if (!this.pendingDraftSyncRetryKeys?.size || !navigator.onLine || !this.session?.user?.id) return;
       const now = Date.now();
       if (now < Number(this.draftSyncNotBefore || 0)) {
@@ -512,10 +566,12 @@ export class DraftController {
     }
 
     async discardLocalDraft(storageKey = '', letterId = '') {
-      const userId = String(this.session?.user?.id || '');
+      const owner = captureSessionSnapshot(this.session);
+      const userId = String(owner?.userId || '');
       const key = String(storageKey || '');
       if (!userId || !key.startsWith(`${userId}:`)) throw new Error('No se pudo verificar la identidad del borrador local.');
-      const localDrafts = await getLocalDraftsForUser(userId);
+      const localDrafts = await getLocalDraftsForUserStrict(userId);
+      if (!isCurrentSession(this.session, owner)) throw new Error('SESSION_CONTEXT_CHANGED');
       const local = localDrafts.find(item => item.key === key) || null;
       const preview = this.state.localDraftPreview?.localDraftKey === key ? this.state.localDraftPreview : null;
       const localReply = (this.state.localReplyDrafts || []).find(item => item.localDraftKey === key) || null;
@@ -532,8 +588,10 @@ export class DraftController {
         try {
           await this.draftSyncQueue.enqueue(this.draftSyncQueueKey(), () => Promise.resolve());
           const result = await this.discardLetter(remoteId, true);
+          if (!isCurrentSession(this.session, owner)) throw new Error('SESSION_CONTEXT_CHANGED');
           remoteDiscardConfirmed = true;
           await deleteLocalDraftStrict(key);
+          if (!isCurrentSession(this.session, owner)) throw new Error('SESSION_CONTEXT_CHANGED');
           this.pendingDraftSyncRetryKeys?.delete(key);
           if (!this.pendingDraftSyncRetryKeys?.size) { window.clearTimeout(this.draftSyncRetryTimer); this.draftSyncRetryTimer = null; this.draftSyncNotBefore = 0; }
           const emergency = this.readEmergencyDraft();
@@ -699,6 +757,262 @@ export class DraftController {
       }
     }
 
+    async discardAllDrafts() {
+      if (this._bulkDiscardingDrafts) return { status: 'already_running' };
+      if (!navigator.onLine) throw new Error('Conéctate a internet para descartar todos los borradores con seguridad. No se ha modificado nada.');
+      const owner = captureSessionSnapshot(this.session);
+      const userId = String(owner?.userId || '');
+      if (!owner || !/^[0-9a-f-]{36}$/i.test(userId)) throw new Error('No hay una sesión activa válida para descartar los borradores.');
+      const operation = this.operationRegistry?.begin('drafts:discard-all');
+      const isCurrent = () => isCurrentSession(this.session, owner) && (!operation || operation.isCurrent());
+      const assertCurrent = () => {
+        if (!isCurrent()) {
+          const error = new Error('La sesión cambió durante el descarte. No se aplicarán más cambios a la cuenta actual.');
+          error.code = isCurrentSession(this.session, owner) ? 'OPERATION_SUPERSEDED' : 'SESSION_CONTEXT_CHANGED';
+          throw error;
+        }
+      };
+      if (this.pendingLetterActions?.size) throw new Error('Hay otra operación de correspondencia en curso. Espera a que termine y vuelve a intentarlo.');
+
+      this._bulkDiscardingDrafts = true;
+      this._bulkDiscardOperation = operation || null;
+      this._bulkDiscardOwner = owner;
+      this.state.draftBulkActionPending = true;
+      this.renderCurrentRoute();
+      const feedback = beginActionToast('Preparando todos tus borradores…');
+      const pendingActionIds = new Set();
+      let remoteIds = [];
+      let movedIds = new Set();
+      let failedIds = new Set();
+      let localCandidates = new Map();
+      let deletedLocalKeys = new Set();
+      let localCleanupFailed = false;
+      const activeEditorKey = this.localDraftKey;
+      const prefix = `${userId}:`;
+      const isUuid = value => /^[0-9a-f-]{36}$/i.test(String(value || ''));
+      const addLocalCandidate = value => {
+        if (!value || typeof value !== 'object') return;
+        const key = String(value.key || value.localDraftKey || '');
+        if (!key.startsWith(prefix) || value.editingSent === true) return;
+        if (!value.parentLetterId && !value.letterId && !this.hasDraftBody(value.body)) return;
+        const previous = localCandidates.get(key) || {};
+        localCandidates.set(key, { ...previous, ...value, key });
+      };
+
+      try {
+        // No se permiten nuevos trabajos ni reintentos mientras se prepara la
+        // instantánea. Los trabajos ya en cola terminan primero y se enumeran
+        // después, para no perder un borrador que se sincronice justo ahora.
+        window.clearTimeout(this.draftSyncRetryTimer);
+        this.draftSyncRetryTimer = null;
+        const pendingLocalWrites = [...(this._pendingLocalDraftPersists || [])];
+        if (pendingLocalWrites.length) {
+          const settled = await Promise.allSettled(pendingLocalWrites);
+          assertCurrent();
+          if (settled.some(item => item.status === 'rejected')) throw new Error('Una escritura local pendiente falló. No se ha iniciado el descarte masivo.');
+        }
+        await waitForLocalDraftWrites(userId);
+        assertCurrent();
+        await this.draftSyncQueue.enqueue(this.draftSyncQueueKey(), () => Promise.resolve());
+        assertCurrent();
+
+        const localRows = await getLocalDraftsForUserStrict(userId);
+        assertCurrent();
+        for (const item of localRows) addLocalCandidate(item);
+        addLocalCandidate(this.state.localDraftPreview);
+        for (const item of this.state.localReplyDrafts || []) addLocalCandidate(item);
+        addLocalCandidate(this.readEmergencyDraft());
+        if (this.state.editor && this.state.editor.editingSent !== true) {
+          addLocalCandidate({ ...this.state.editor, key: this.localDraftKey || '' });
+        }
+
+        // Se enumeran todas las páginas antes de modificar nada. La acción
+        // remota admite lotes de 100 y el endpoint limita esta operación de
+        // seguridad a ocho llamadas por ventana: máximo 800 IDs por acción.
+        const remoteById = new Map();
+        const seenCursors = new Set();
+        let cursor = null;
+        let hasMore = true;
+        let pages = 0;
+        while (hasMore) {
+          if (pages++ >= 100) throw new Error('Hay demasiadas páginas de borradores para comprobarlas de forma segura. No se ha movido ni eliminado nada.');
+          const page = await this.repository.list('drafts', '', cursor, 100, { signal: operation?.signal });
+          assertCurrent();
+          if (!page || !Array.isArray(page.items) || typeof page.hasMore !== 'boolean') {
+            throw new Error('No se pudo comprobar la lista completa de borradores. No se ha modificado nada.');
+          }
+          for (const item of page.items) {
+            if (item?.status !== 'draft') continue;
+            if (String(item.sender_id || '') !== userId || !isUuid(item.id)) {
+              throw new Error('La lista de borradores devolvió un registro que no pudo verificarse. No se ha modificado nada.');
+            }
+            const groupIds = [item.id, ...(Array.isArray(item.duplicateLetterIds) ? item.duplicateLetterIds : [])];
+            for (const rawId of groupIds) {
+              const id = String(rawId || '');
+              if (!isUuid(id)) throw new Error('La lista contiene una referencia de borrador no válida. No se ha modificado nada.');
+              remoteById.set(id, item);
+              if (remoteById.size > 800) {
+                throw new Error('Hay más de 800 borradores remotos. Para respetar el límite seguro del servidor, no se ha movido ninguno; descarta algunos desde sus tarjetas y vuelve a intentarlo.');
+              }
+            }
+          }
+          hasMore = page.hasMore;
+          if (hasMore) {
+            const next = page.nextCursor;
+            if (!next || !isUuid(next.id) || typeof next.sortAt !== 'string' || !Number.isFinite(Date.parse(next.sortAt))) {
+              throw new Error('La paginación de Borradores no devolvió un cursor válido. No se ha modificado nada.');
+            }
+            const cursorKey = `${next.sortAt}|${next.id}`;
+            if (seenCursors.has(cursorKey)) throw new Error('La paginación de Borradores repitió un cursor. No se ha modificado nada.');
+            seenCursors.add(cursorKey);
+            cursor = next;
+          }
+        }
+        remoteIds = [...remoteById.keys()];
+
+        if (!remoteIds.length && !localCandidates.size) {
+          feedback.info('No hay borradores que descartar.');
+          await this.openRoute('drafts', false, { focus: false, skipHistory: true, preserveSearch: true });
+          assertCurrent();
+          return { status: 'empty', moved: 0, localDeleted: 0, failed: 0 };
+        }
+
+        // Se bloquean autosaves y acciones individuales solo después de
+        // verificar por completo ambas fuentes. Los borradores remotos fallidos
+        // recuperan sus indicadores para que puedan seguir editándose.
+        for (const id of remoteIds) {
+          this.discardedDraftIds.add(id);
+          this.pendingLetterActions?.add(id);
+          pendingActionIds.add(id);
+        }
+        for (const key of localCandidates.keys()) {
+          this.discardedLocalDraftKeys.add(key);
+          this.pendingDraftSyncRetryKeys?.delete(key);
+        }
+        if (!this.pendingDraftSyncRetryKeys?.size) {
+          window.clearTimeout(this.draftSyncRetryTimer);
+          this.draftSyncRetryTimer = null;
+          this.draftSyncNotBefore = 0;
+        }
+
+        const batchResult = await moveDraftsToTrashInBatches(this.repository, remoteIds, {
+          signal: operation?.signal,
+          isCurrent,
+          onProgress: ({ processed, total }) => feedback.update(`Moviendo borradores a Papelera (${processed} de ${total})…`)
+        });
+        assertCurrent();
+        movedIds = batchResult.movedIds;
+        failedIds = batchResult.failedIds;
+
+        // Una copia local vinculada a un borrador remoto fallido se conserva.
+        // Las copias locales independientes y los respaldos de borradores ya
+        // movidos se eliminan mediante una única transacción IndexedDB.
+        const safeLocalKeys = [];
+        const preservedLocalKeys = [];
+        for (const [key, draft] of localCandidates) {
+          const linkedId = String(draft.letterId || (isUuid(draft.id) ? draft.id : ''));
+          if (isUuid(linkedId) && remoteById.has(linkedId) && !movedIds.has(linkedId)) {
+            preservedLocalKeys.push(key);
+            continue;
+          }
+          safeLocalKeys.push(key);
+        }
+        try {
+          if (safeLocalKeys.length) {
+            await deleteLocalDraftsStrict(safeLocalKeys);
+            assertCurrent();
+            deletedLocalKeys = new Set(safeLocalKeys);
+          }
+        } catch (error) {
+          if (!isCurrent() || ['SESSION_CONTEXT_CHANGED', 'REQUEST_ABORTED', 'OPERATION_SUPERSEDED'].includes(error?.code)) throw error;
+          localCleanupFailed = true;
+          console.error('No se pudieron limpiar las copias locales tras descartar borradores', error?.message || 'unknown');
+          // Una copia cuyo borrador remoto sí pasó a Papelera queda bloqueada
+          // para que no pueda resucitar; una copia local independiente se deja
+          // disponible para que la persona pueda editarla o reintentar.
+          for (const key of safeLocalKeys) {
+            const draft = localCandidates.get(key) || {};
+            const linkedId = String(draft.letterId || (isUuid(draft.id) ? draft.id : ''));
+            if (!isUuid(linkedId) || !movedIds.has(linkedId)) this.discardedLocalDraftKeys.delete(key);
+          }
+        }
+
+        for (const id of failedIds) this.discardedDraftIds.delete(id);
+        for (const key of preservedLocalKeys) this.discardedLocalDraftKeys.delete(key);
+        for (const key of deletedLocalKeys) {
+          this.discardedLocalDraftKeys.delete(key);
+          this.pendingDraftSyncRetryKeys?.delete(key);
+        }
+        if (!this.pendingDraftSyncRetryKeys?.size) {
+          window.clearTimeout(this.draftSyncRetryTimer);
+          this.draftSyncRetryTimer = null;
+          this.draftSyncNotBefore = 0;
+        }
+
+        if (deletedLocalKeys.size) {
+          for (const [source, target] of this.draftIdentity.entries()) {
+            if (deletedLocalKeys.has(source) || deletedLocalKeys.has(target)) this.draftIdentity.delete(source);
+          }
+          const emergency = this.readEmergencyDraft();
+          if (emergency?.key && deletedLocalKeys.has(emergency.key)) {
+            try { localStorage.removeItem(this.emergencyDraftStorageKey()); } catch { /* IndexedDB ya confirmó la limpieza. */ }
+          }
+          if (activeEditorKey && deletedLocalKeys.has(activeEditorKey)) {
+            this.localDraftKey = this.localDraftKeyFor(`new:${crypto.randomUUID()}`);
+            if (this.state.editor && this.state.editor.editingSent !== true) this.state.editor = null;
+          }
+          if (this.state.localDraftPreview?.localDraftKey && deletedLocalKeys.has(this.state.localDraftPreview.localDraftKey)) {
+            this.state.localDraftPreview = null;
+          }
+          this.state.localReplyDrafts = (this.state.localReplyDrafts || []).filter(item => !deletedLocalKeys.has(String(item.localDraftKey || '')));
+        }
+
+        if (movedIds.size) {
+          this.state.letters = (this.state.letters || []).filter(item => {
+            const groupedIds = [String(item.id || ''), ...(Array.isArray(item.duplicateLetterIds) ? item.duplicateLetterIds.map(String) : [])];
+            return !groupedIds.some(id => movedIds.has(id));
+          });
+          this.state.dashboard = {
+            ...this.state.dashboard,
+            drafts: Math.max(0, Number(this.state.dashboard?.drafts || 0) - movedIds.size)
+          };
+        }
+
+        this.invalidateRouteCache();
+        await this.openRoute('drafts', false, { focus: false, skipHistory: true, preserveSearch: true });
+        assertCurrent();
+        const failedCount = failedIds.size + (localCleanupFailed ? safeLocalKeys.length : 0);
+        if (failedCount) {
+          feedback.error(`Se movieron ${movedIds.size} borradores a Papelera. ${failedIds.size} borradores remotos no se pudieron mover${localCleanupFailed ? ` y ${safeLocalKeys.length} copias locales no se pudieron limpiar` : ''}; el contenido restante se conserva.`);
+          return { status: 'partial', moved: movedIds.size, localDeleted: deletedLocalKeys.size, failed: failedCount };
+        }
+        feedback.success(`Se movieron ${movedIds.size} borradores a Papelera y se limpiaron ${deletedLocalKeys.size} copias locales de este dispositivo.`);
+        return { status: 'discarded', moved: movedIds.size, localDeleted: deletedLocalKeys.size, failed: 0 };
+      } catch (error) {
+        if (!isCurrent() || ['SESSION_CONTEXT_CHANGED', 'REQUEST_ABORTED', 'OPERATION_SUPERSEDED'].includes(error?.code)) {
+          feedback.dismiss();
+          return { status: 'stale' };
+        }
+        feedback.error(error.message || 'No se pudieron descartar todos los borradores. No se iniciaron cambios remotos.');
+        error.actionFeedbackShown = true;
+        throw error;
+      } finally {
+        const ownsBulkSlot = this._bulkDiscardOperation === (operation || null) && this._bulkDiscardOwner === owner;
+        if (ownsBulkSlot) {
+          this._bulkDiscardOperation = null;
+          this._bulkDiscardOwner = null;
+          this._bulkDiscardingDrafts = false;
+        }
+        if (isCurrent()) {
+          for (const id of pendingActionIds) this.pendingLetterActions?.delete(id);
+          this.state.draftBulkActionPending = false;
+          if (this.pendingDraftSyncRetryKeys?.size) this.armDraftSyncRetryTimer();
+          if (this.state.route === 'drafts') this.renderCurrentRoute();
+        }
+        operation?.finish();
+      }
+    }
+
     async discardDuplicateDrafts(letterIds = []) {
       const ids = [...new Set((Array.isArray(letterIds) ? letterIds : []).map(value => String(value || '')))]
         .filter(id => /^[0-9a-f-]{36}$/i.test(id));
@@ -824,6 +1138,7 @@ export class DraftController {
 
     queueDraftSync(snapshot, storageKey) {
       if (snapshot?.editingSent === true) return;
+      if (this._bulkDiscardingDrafts) return;
       if (this.discardedLocalDraftKeys?.has(storageKey)) return;
       if (!snapshot?.letterId && !this.hasDraftBody(snapshot?.body)) {
         this.clearEmptyNewDraft(storageKey).catch(() => {});
@@ -847,18 +1162,23 @@ export class DraftController {
     }
 
     async syncPendingLocalDrafts() {
-      if (readPendingRecovery() || !this.session?.user?.id || !navigator.onLine) return;
+      const owner = captureSessionSnapshot(this.session);
+      if (readPendingRecovery() || !owner?.userId || !navigator.onLine) return;
       this.armDraftSyncRetryTimer?.();
-      const drafts = await getLocalDraftsForUser(this.session.user.id);
+      const drafts = await getLocalDraftsForUserStrict(owner.userId);
+      if (!isCurrentSession(this.session, owner)) return;
       for (const draft of drafts) {
+        if (!isCurrentSession(this.session, owner)) return;
         if (!draft) continue;
         if (!draft.letterId && !this.hasDraftBody(draft.body)) {
           await this.clearEmptyNewDraft(draft.key);
+          if (!isCurrentSession(this.session, owner)) return;
           continue;
         }
         if (draft.parentLetterId) continue;
         if (draft.pendingSync || draft.localOnly || draft.saved === false || !draft.letterId) {
           await this.enqueueDraftSync(draft, draft.key).catch(() => {});
+          if (!isCurrentSession(this.session, owner)) return;
         }
       }
     }

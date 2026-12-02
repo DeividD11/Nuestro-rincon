@@ -1,194 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import {
-  NotificationRealtime,
-  createNotificationJoinMessage,
-  isNotificationChangedMessage,
-  isValidNotificationTopic
-} from '../assets/js/services/notification-realtime.js';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
-const TOPIC = `nr-notifications-v1-${'a'.repeat(64)}`;
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-class FakeWebSocket {
-  static instances = [];
-  constructor(url) {
-    this.url = url;
-    this.readyState = 0;
-    this.listeners = new Map();
-    this.sent = [];
-    FakeWebSocket.instances.push(this);
-  }
-  addEventListener(type, callback) {
-    const list = this.listeners.get(type) || [];
-    list.push(callback);
-    this.listeners.set(type, list);
-  }
-  emit(type, event = {}) {
-    for (const callback of this.listeners.get(type) || []) callback(event);
-  }
-  send(value) { this.sent.push(JSON.parse(value)); }
-  open() { this.readyState = 1; this.emit('open'); }
-  message(value) { this.emit('message', { data: JSON.stringify(value) }); }
-  close() {
-    if (this.readyState >= 2) return;
-    this.readyState = 3;
-    this.emit('close');
-  }
-}
-
-function makeBrowser() {
-  const listeners = new Map();
-  const documentListeners = new Map();
-  return {
-    windowRef: {
-      addEventListener(type, callback) { listeners.set(type, callback); },
-      removeEventListener(type) { listeners.delete(type); },
-      fire(type) { listeners.get(type)?.(); }
-    },
-    documentRef: {
-      hidden: false,
-      addEventListener(type, callback) { documentListeners.set(type, callback); },
-      removeEventListener(type) { documentListeners.delete(type); },
-      fire(type) { documentListeners.get(type)?.(); }
-    }
-  };
-}
-
-async function connect(service) {
-  await new Promise(resolve => setImmediate(resolve));
-  const socket = FakeWebSocket.instances.at(-1);
-  assert.ok(socket, 'el cliente debe crear un WebSocket');
-  socket.open();
-  socket.message({ event: 'phx_reply', payload: { status: 'ok', response: {} } });
-  await delay(210);
-  return socket;
-}
-
-test('el tópico Realtime solo admite capacidades HMAC y crea un join público sin presencia ni postgres_changes', () => {
-  assert.equal(isValidNotificationTopic(TOPIC), true);
-  assert.equal(isValidNotificationTopic('nr-notifications-v1-short'), false);
-  assert.equal(isValidNotificationTopic(`nr-notifications-v1-${'g'.repeat(64)}`), false);
-  assert.throws(() => createNotificationJoinMessage('not-a-topic'), TypeError);
-  const join = createNotificationJoinMessage(TOPIC);
-  assert.equal(join.topic, `realtime:${TOPIC}`);
-  assert.equal(join.event, 'phx_join');
-  assert.equal(join.payload.config.private, false);
-  assert.deepEqual(join.payload.config.broadcast, { ack: false, self: false });
-  assert.deepEqual(join.payload.config.presence, { enabled: false });
-  assert.deepEqual(join.payload.config.postgres_changes, []);
-});
-
-test('solo señales de invalidación versionadas provocan una actualización', () => {
-  assert.equal(isNotificationChangedMessage({
-    event: 'broadcast', payload: { event: 'notifications_changed', payload: { version: 1 } }
-  }), true);
-  assert.equal(isNotificationChangedMessage({
-    event: 'broadcast', payload: { event: 'notifications_changed', payload: { version: 2 } }
-  }), false);
-  assert.equal(isNotificationChangedMessage({
-    event: 'broadcast', payload: { event: 'private_letter', payload: { version: 1 } }
-  }), false);
-  assert.equal(isNotificationChangedMessage(null), false);
-});
-
-test('Realtime conecta, reconcilia al suscribirse y refresca al recibir un evento sin datos privados', async () => {
-  FakeWebSocket.instances = [];
-  const browser = makeBrowser();
-  let refreshes = 0;
-  const service = new NotificationRealtime({
-    repository: { notificationRealtime: async () => ({ topic: TOPIC }) },
-    onChange: async () => { refreshes++; },
-    WebSocketCtor: FakeWebSocket,
-    ...browser
-  });
-  service.start();
-  const socket = await connect(service);
-  assert.equal(service.isConnected, true);
-  const url = new URL(socket.url);
-  assert.equal(url.protocol, 'wss:');
-  assert.equal(url.pathname, '/realtime/v1/websocket');
-  assert.equal(url.searchParams.get('vsn'), '1.0.0');
-  assert.ok(url.searchParams.has('apikey'));
-  assert.equal(socket.sent[0].event, 'phx_join');
-  assert.equal(refreshes, 1, 'al conectar debe reconciliar cualquier evento perdido');
-  socket.message({
-    event: 'broadcast',
-    payload: { event: 'notifications_changed', payload: { version: 1, at: new Date().toISOString() } }
-  });
-  await delay(1250);
-  assert.equal(refreshes, 2, 'una señal debe actualizar la lista sin transportar el contenido');
-  service.stop();
-  assert.equal(service.running, false);
-  assert.equal(service.isConnected, false);
-});
-
-test('pausa el socket en segundo plano y lo recupera al volver a la aplicación', async () => {
-  FakeWebSocket.instances = [];
-  const browser = makeBrowser();
-  const service = new NotificationRealtime({
-    repository: { notificationRealtime: async () => ({ topic: TOPIC }) },
-    onChange: async () => {},
-    WebSocketCtor: FakeWebSocket,
-    ...browser
-  });
-  service.start();
-  const first = await connect(service);
-  browser.documentRef.hidden = true;
-  browser.documentRef.fire('visibilitychange');
-  assert.equal(first.readyState, 3);
-  assert.equal(service.isConnected, false);
-  browser.documentRef.hidden = false;
-  browser.documentRef.fire('visibilitychange');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.ok(FakeWebSocket.instances.length >= 2, 'debe abrir un socket nuevo al recuperar visibilidad');
-  service.stop();
-});
-
-test('una sesión vencida al solicitar el tópico notifica el cierre de sesión y no mantiene recursos', async () => {
-  const browser = makeBrowser();
-  let unauthorized = 0;
-  const service = new NotificationRealtime({
-    repository: { notificationRealtime: async () => { throw Object.assign(new Error('expired'), { status: 401 }); } },
-    onChange: async () => {},
-    onUnauthorized: () => { unauthorized++; },
-    WebSocketCtor: FakeWebSocket,
-    ...browser
-  });
-  service.start();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(unauthorized, 1);
-  service.stop();
-  assert.equal(service.running, false);
-});
-
-test('las mutaciones notificables publican un HMAC por participante y solo datos de invalidación', async () => {
+test('el transporte de notificaciones no publica ni consume Broadcast público', async () => {
+  const controller = await read('../assets/js/controllers/notification-controller.js');
+  const repository = await read('../assets/js/repositories/letter-repository.js');
+  const client = await read('../assets/js/services/api-client.js');
   const api = await read('../supabase/functions/letters-api/index.ts');
   const core = await read('../supabase/functions/_shared/core.ts');
-  assert.match(api, /case 'notifications:realtime':[\s\S]*hmacSha256Hex\(`nuestro-rincon:notifications:v1:\$\{userId\}:\$\{session\.sessionId\}`\)/);
-  assert.match(api, /selectRows<Record<string, unknown>>\('user_sessions',[\s\S]*idle_expires_at: `gt\.\$\{now\}`[\s\S]*absolute_expires_at: `gt\.\$\{now\}`/);
-  assert.match(api, /hmacSha256Hex\(`nuestro-rincon:notifications:v1:\$\{userId\}:\$\{sessionId\}`\)/);
-  assert.match(api, /broadcastPublicRealtime\(topic, 'notifications_changed', \{ version: 1, at: nowIso\(\) \}\)/);
-  assert.match(core, /\/realtime\/v1\/api\/broadcast\/\$\{encodeURIComponent\(topic\)\}\/events\/\$\{encodeURIComponent\(event\)\}/);
-  assert.match(api, /addNotificationRefreshTargets\(notificationTargets, userId, letter\.recipient_id\)/);
-  assert.match(api, /addNotificationRefreshTargets\(notificationTargets, userId, parent\.sender_id\)/);
-  assert.match(api, /addNotificationRefreshTargets\(notificationTargets, otherParticipant\)/);
-  assert.match(api, /publishNotificationChanges\(notificationTargets\)/);
-  assert.match(api, /edgeRuntime\?\.waitUntil === 'function'\) edgeRuntime\.waitUntil\(task\)/);
-  assert.doesNotMatch(api.slice(api.indexOf('async function publishNotificationChanges'), api.indexOf('async function dispatchPushForLetter')), /title:|body:|letterId|recipientName/);
+  assert.doesNotMatch(controller, /NotificationRealtime|notificationRealtime|WebSocket/);
+  assert.doesNotMatch(repository, /notifications:realtime|notificationRealtime/);
+  assert.doesNotMatch(client, /notifications:realtime/);
+  assert.doesNotMatch(api, /notifications:realtime|broadcastPublicRealtime|publishNotificationChanges|nr-notifications-v1/);
+  assert.doesNotMatch(core, /broadcastPublicRealtime|realtime\/v1\/api\/broadcast/);
 });
 
-test('el polling es solo reconciliación de respaldo y el WebSocket se pausa al ocultar la pestaña', async () => {
+test('el polling autenticado es el transporte principal y conserva guardas de sesión y visibilidad', async () => {
   const controller = await read('../assets/js/controllers/notification-controller.js');
-  const realtime = await read('../assets/js/services/notification-realtime.js');
   assert.match(controller, /activeIntervalMs:\s*30_000/);
   assert.match(controller, /idleIntervalMs:\s*2\s*\*\s*60_000/);
-  assert.match(controller, /if \(!this\.notificationRealtime\?\.isConnected\) await this\.refreshNotifications\(\)/);
-  assert.match(realtime, /if \(this\.documentRef\?\.hidden\) this\.closeSocket\(false\)/);
-  assert.match(realtime, /HEARTBEAT_MS\s*=\s*20_000/);
-  assert.match(realtime, /const minimumGap = 1200/);
+  assert.match(controller, /idleAfterMs:\s*90_000/);
+  assert.match(controller, /minRefreshGapMs:\s*15_000/);
+  assert.match(controller, /enabled:\s*\(\)\s*=>\s*isCurrentSession\(this\.session, owner\)\s*&&\s*!readPendingRecovery\(\)\s*&&\s*!document\.hidden/);
+  assert.match(controller, /task:\s*async\s*\(\)\s*=>\s*\{\s*await this\.refreshNotifications\(\)/);
+  assert.match(controller, /onError: error => \{\s*if \(isCurrentSession\(this\.session, owner\) && error\?\.status === 401\) this\.forceLogout\(\);\s*\}/);
 });
 
 test('las miniaturas se firman en lotes pequeños y el backend valida sesión, participantes y ruta', async () => {
@@ -198,22 +35,23 @@ test('las miniaturas se firman en lotes pequeños y el backend valida sesión, p
   const edge = await read('../supabase/functions/letters-api/index.ts');
   const storage = await read('../supabase/functions/_shared/storage.ts');
   assert.match(events, /splice\(0, 12\)/);
-  assert.match(events, /repository\.signLetterThumbnails\(requests\.map/);
-  assert.match(events, /this\.repository\.signLetterThumbnail\(payload\)/);
-  assert.match(repo, /signLetterThumbnails\(items\) \{ return this\.api\.letters\('media:sign-letter-thumbnails', \{ items \}\); \}/);
+  assert.match(events, /this\.repository\.signLetterThumbnails\([\s\S]*?requests\.map/);
+  assert.match(events, /this\.repository\.signLetterThumbnail\(payload, options\)/);
+  assert.match(repo, /signLetterThumbnails\(items, options = \{\}\) \{ return this\.api\.letters\('media:sign-letter-thumbnails', \{ items \}, options\); \}/);
   assert.match(apiClient, /'media:sign-letter-thumbnails'/);
   assert.match(edge, /case 'media:sign-letter-thumbnails':[\s\S]*rawItems\.length > 16/);
   assert.match(edge, /or:\s*`\(sender_id\.eq\.\$\{userId\},recipient_id\.eq\.\$\{userId\}\)`/);
-  assert.match(edge, /createPrivateThumbnailUrl\(item\.path, 86400\)/);
+  assert.match(edge, /createPrivateThumbnailUrl\(item\.path, 3600\)/);
   assert.match(storage, /width: 96, height: 96, resize: 'cover', quality: 72/);
   assert.match(storage, /width: 256, height: 256, resize: 'cover', quality: 78/);
   assert.match(storage, /width: 1200, height: 1200, resize: 'contain', quality: 76/);
 });
 
-test('la conexión se prepara antes del primer recurso y CSP permite Realtime seguro', async () => {
+test('la conexión se prepara antes del primer recurso y CSP no habilita WebSocket Realtime', async () => {
   const index = await read('../index.html');
   assert.match(index, /rel="preconnect" href="https:\/\/tiqbmuubpbmxqvtkcdhq\.supabase\.co" crossorigin/);
-  assert.match(index, /connect-src[^\"]*wss:\/\/\*\.supabase\.co/);
+  assert.match(index, /connect-src 'self' https:\/\/\*\.supabase\.co;/);
+  assert.doesNotMatch(index, /wss:\/\/\*\.supabase\.co/);
   assert.match(index, /assets\/css\/ux-performance\.css/);
 });
 
@@ -241,5 +79,5 @@ test('las operaciones largas actualizan el texto sin retirar el indicador de car
   assert.match(letter, /feedback\.update\('Verificando la versión guardada y entregando tu carta…'\)/);
   assert.match(letter, /feedback\.update\('Enviando los cambios al servidor y comprobando la versión…'\)/);
   assert.match(submit, /actionFeedback\?\.update\('Acceso verificado\. Preparando tu espacio privado…'\)/);
-  assert.match(letter, /await this\.openLetter\(editor\.letterId, true, null, \{ skipHistory: true \}\);\s*feedback\.success/);
+  assert.match(letter, /await this\.openLetter\(editor\.letterId, true, null, \{ skipHistory: true \}\);\s*if \(!isCurrentSession\(this\.session, owner\)\) \{ feedback\.dismiss\(\); return null; \}\s*feedback\.success/);
 });

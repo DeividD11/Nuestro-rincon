@@ -1,0 +1,34 @@
+name: JavaScript dependency and module graph review
+
+on:
+  schedule:
+    - cron: '35 9 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Pin npm to the lockfile toolchain
+        run: |
+          npm install --global npm@11.19.1
+          test "$(npm --version)" = '11.19.1'
+      - name: Install exact development dependency tree
+        run: npm ci
+      - name: Review dependency advisories
+        run: npm audit --audit-level=high
+      - name: Report available development dependency updates
+        run: npm outdated --long || true
+      - name: Verify JavaScript module graph and static analysis
+        run: |
+          npm run lint:js
+          npm run check:modules

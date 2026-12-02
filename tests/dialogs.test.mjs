@@ -50,3 +50,19 @@ test('los diálogos y avisos respetan tema oscuro, móvil y movimiento reducido'
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.nr-dialog-backdrop/);
   assert.match(css, /\.app-toast\s*\{/);
 });
+
+test('la descripción alternativa de imágenes usa un diálogo accesible del mismo sistema visual', async () => {
+  const utility = await read('../assets/js/utils/dom.js');
+  const controller = await read('../assets/js/controllers/draft-controller.js');
+  const css = await readCssBundle();
+  assert.match(controller, /showTextInputDialog\([\s\S]*?Describe brevemente esta imagen/);
+  assert.doesNotMatch(controller, /window\.prompt\(/);
+  assert.match(utility, /export function showTextInputDialog/);
+  assert.match(utility, /role', 'dialog'/);
+  assert.match(utility, /aria-modal', 'true'/);
+  assert.match(utility, /inputLabel\.htmlFor = inputId/);
+  assert.match(utility, /event\.key === 'Escape'/);
+  assert.match(utility, /event\.key !== 'Tab'/);
+  assert.match(utility, /maxLength = Math\.max/);
+  assert.match(css, /\.nr-dialog-input/);
+});

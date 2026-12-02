@@ -1,5 +1,6 @@
 import { getLocalDraft, putLocalDraft, deleteLocalDraft } from './local-drafts.js';
 import { ApiError } from './api-client.js';
+import { captureSessionSnapshot, isCurrentSession } from '../utils/session-context.js';
 
 /** Solo considera activo el editor que conserva una identidad no vacía y coincidente.
  * Dos composiciones nuevas tienen letterId=null; esa igualdad no las convierte
@@ -20,11 +21,22 @@ export function sameDraftEditor(currentEditor, snapshot, remoteDraftId = '') {
  * explícitamente como adaptador para reutilizar estado y operaciones de UI sin
  * volver a concentrar persistencia en DraftController. */
 export async function syncDraftSnapshot(controller, initialSnapshot, initialStorageKey, options = {}) {
+  // Estas dos salidas no realizan efectos sobre una identidad ni sobre el
+  // servidor: una edición enviada permanece local y sin conexión no sincroniza.
   if (initialSnapshot?.editingSent === true) return { status: 'local', localOnly: true };
   if (!initialSnapshot || !navigator.onLine) return { status: 'local' };
+  const sessionOwner = captureSessionSnapshot(controller.session);
+  const assertSessionCurrent = () => {
+    if (!isCurrentSession(controller.session, sessionOwner)) {
+      throw new ApiError('La sesión cambió durante la sincronización del borrador.', 0, 'SESSION_CONTEXT_CHANGED');
+    }
+  };
+  if (!sessionOwner) return { status: 'stale' };
+  assertSessionCurrent();
   if (controller.discardedLocalDraftKeys?.has(initialStorageKey)) return { status: 'discarded' };
   if (!initialSnapshot.letterId && !controller.hasDraftBody(initialSnapshot.body)) {
     await controller.clearEmptyNewDraft(initialStorageKey);
+    assertSessionCurrent();
     return { status: 'empty' };
   }
   if (initialSnapshot.parentLetterId) return controller.hasDraftBody(initialSnapshot.body) ? { status: 'local' } : { status: 'empty' };
@@ -32,9 +44,11 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
   let snapshot = { ...initialSnapshot };
   if (snapshot.letterId && controller.discardedDraftIds.has(snapshot.letterId)) {
     await controller.clearLocalDraftForLetter(snapshot.letterId, storageKey);
+    assertSessionCurrent();
     return { status: 'discarded' };
   }
   const local = await getLocalDraft(storageKey);
+  assertSessionCurrent();
   if (local) {
     const localIsNewer = new Date(local.savedAt || 0).getTime() >= new Date(snapshot.savedAt || 0).getTime();
     if (localIsNewer) snapshot = { ...snapshot, ...local };
@@ -47,36 +61,42 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
   }
   if (snapshot.letterId && controller.discardedDraftIds.has(snapshot.letterId)) {
     await controller.clearLocalDraftForLetter(snapshot.letterId, storageKey);
+    assertSessionCurrent();
     return { status: 'discarded' };
   }
   // También se valida después de fusionar IndexedDB: un snapshot local viejo
   // y vacío no puede crear un nuevo registro en el servidor.
   if (!snapshot.letterId && !controller.hasDraftBody(snapshot.body)) {
     await controller.clearEmptyNewDraft(storageKey);
+    assertSessionCurrent();
     return { status: 'empty' };
   }
-  const requestOptions = options.keepalive ? { keepalive: true, timeoutMs: 7000 } : {};
+  const requestOptions = { ...(options.keepalive ? { keepalive: true, timeoutMs: 7000 } : {}), ...(options.signal ? { signal: options.signal } : {}) };
   const title = snapshot.title?.trim() || 'Sin título';
   
   const storeSynced = async (draft, latestSnapshot, currentStorageKey) => {
     if (controller.discardedLocalDraftKeys?.has(initialStorageKey) || controller.discardedLocalDraftKeys?.has(currentStorageKey)) {
       controller.discardedDraftIds.add(draft.id);
       try {
-        const moved = await controller.repository.moveToTrash(draft.id);
+        const moved = await controller.repository.moveToTrash(draft.id, requestOptions);
+        assertSessionCurrent();
         if (!['trashed', 'already_trashed'].includes(moved?.status)) throw new Error('DRAFT_DISCARD_SYNC_RACE');
       } catch (error) {
         // No se elimina la copia local si no se confirma el retiro remoto.
         throw error;
       }
       await controller.clearLocalDraftForLetter(draft.id, currentStorageKey);
+      assertSessionCurrent();
       return { status: 'discarded' };
     }
     if (controller.discardedDraftIds.has(draft.id)) {
       await controller.clearLocalDraftForLetter(draft.id, currentStorageKey);
+      assertSessionCurrent();
       return { status: 'discarded' };
     }
     const targetKey = controller.localDraftKeyFor(`letter:${draft.id}`);
     const localLatest = await getLocalDraft(currentStorageKey);
+    assertSessionCurrent();
     const emergencyLatest = controller.readEmergencyDraft(currentStorageKey);
     const freshest = [latestSnapshot, localLatest, emergencyLatest].filter(Boolean)
       .sort((a,b) => new Date(b.savedAt || 0).getTime() - new Date(a.savedAt || 0).getTime())[0] || latestSnapshot;
@@ -101,10 +121,13 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
       pendingSync: liveIsNewer,
       conflict: false
     };
+    assertSessionCurrent();
     await putLocalDraft({ key: targetKey, ...persisted });
+    assertSessionCurrent();
     if (currentStorageKey !== targetKey) {
       controller.draftIdentity.set(currentStorageKey, targetKey);
       await deleteLocalDraft(currentStorageKey);
+      assertSessionCurrent();
     }
     if (currentMatches) {
       controller.localDraftKey = targetKey;
@@ -155,26 +178,33 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
     snapshot = { ...snapshot, creationRequestId, pendingSync: true, localOnly: true };
     controller.persistEmergencyDraft(snapshot);
     await putLocalDraft({ key: storageKey, ...snapshot });
+    assertSessionCurrent();
     let created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '' }, requestOptions);
+    assertSessionCurrent();
     if (created?.status === 'discarded' && created?.draft?.id) {
       controller.discardedDraftIds.add(created.draft.id);
       await controller.clearLocalDraftForLetter(created.draft.id, storageKey);
+      assertSessionCurrent();
       return { status: 'discarded' };
     }
     if (created?.draft?.status === 'purged') {
       creationRequestId = crypto.randomUUID();
       const recoveredLocal = { ...snapshot, creationRequestId, pendingSync: true, localOnly: true, savedAt: new Date().toISOString() };
       await putLocalDraft({ key: storageKey, ...recoveredLocal });
+      assertSessionCurrent();
       controller.persistEmergencyDraft(recoveredLocal);
       created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '' }, requestOptions);
+      assertSessionCurrent();
     }
     if (created.status !== 'created' || !created.draft?.id || created.draft.status !== 'draft') throw new ApiError('El servidor no confirmó la creación de un borrador nuevo.', 502, 'DRAFT_CREATE_UNCONFIRMED');
     let latest = await getLocalDraft(storageKey) || snapshot;
+    assertSessionCurrent();
     const emergencyLatest = controller.readEmergencyDraft(storageKey);
     if (emergencyLatest && new Date(emergencyLatest.savedAt || 0) > new Date(latest.savedAt || 0)) latest = { ...latest, ...emergencyLatest };
     latest = { ...snapshot, ...latest, letterId: created.draft.id, creationRequestId, revision: created.draft.revision || 1 };
     if (latest.title !== title || latest.body !== (snapshot.body || '')) {
       const saved = await controller.repository.saveDraft({ letterId: created.draft.id, title: latest.title?.trim() || 'Sin título', body: latest.body || '', expectedRevision: created.draft.revision || 1 }, requestOptions);
+      assertSessionCurrent();
       if (saved.status === 'not_found') throw new ApiError('El servidor creó el borrador pero no lo encontró al guardar los últimos cambios.', 404, 'DRAFT_NOT_FOUND');
       if (saved.status !== 'saved') throw new ApiError('No se pudieron guardar los últimos cambios del borrador.', 502, 'DRAFT_SAVE_UNCONFIRMED');
       return storeSynced(saved.draft || created.draft, latest, storageKey);
@@ -189,9 +219,11 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
       body: snapshot.body || '',
       expectedRevision: snapshot.revision || 1
     }, requestOptions);
+    assertSessionCurrent();
     if (result.status === 'discarded') {
       controller.discardedDraftIds.add(snapshot.letterId);
       await controller.clearLocalDraftForLetter(snapshot.letterId, storageKey);
+      assertSessionCurrent();
       return { status: 'discarded' };
     }
     if (result.status === 'conflict') {
@@ -201,12 +233,14 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
       }
       const conflicted = { ...snapshot, conflict: true, localOnly: true, pendingSync: true, saved: true, saving: false };
       await putLocalDraft({ key: storageKey, ...conflicted });
+      assertSessionCurrent();
       if (controller.state.editor?.letterId === snapshot.letterId) controller.state.editor = conflicted;
       return { status: 'conflict' };
     }
     if (result.status === 'not_found') throw new ApiError('El borrador ya no existe en el servidor.', 404, 'DRAFT_NOT_FOUND');
     if (result.status !== 'saved' || !result.draft) throw new ApiError('El servidor no confirmó el guardado del borrador.', 502, 'DRAFT_SAVE_UNCONFIRMED');
     let latest = await getLocalDraft(storageKey) || snapshot;
+    assertSessionCurrent();
     latest = { ...snapshot, ...latest };
     if (latest.title !== snapshot.title || latest.body !== snapshot.body) {
       const second = await controller.repository.saveDraft({
@@ -215,17 +249,21 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
         body: latest.body || '',
         expectedRevision: result.draft.revision || snapshot.revision || 1
       }, requestOptions);
+      assertSessionCurrent();
       if (second.status === 'not_found') throw new ApiError('El borrador ya no existe en el servidor.', 404, 'DRAFT_NOT_FOUND');
       if (second.status === 'discarded') {
         controller.discardedDraftIds.add(snapshot.letterId);
         await controller.clearLocalDraftForLetter(snapshot.letterId, storageKey);
+        assertSessionCurrent();
         return { status: 'discarded' };
       }
       if (second.status === 'conflict') {
         if (second.draft?.id === snapshot.letterId && second.draft.status === 'draft' && second.draft.title === (latest.title?.trim() || 'Sin título') && second.draft.body === (latest.body || '')) {
           return storeSynced(second.draft, latest, storageKey);
         }
+        assertSessionCurrent();
         await putLocalDraft({ key: storageKey, ...latest, conflict: true, localOnly: true, pendingSync: true, saving: false });
+        assertSessionCurrent();
         return { status: 'conflict' };
       }
       if (second.status !== 'saved' || !second.draft) throw new ApiError('El servidor no confirmó los últimos cambios.', 502, 'DRAFT_SAVE_UNCONFIRMED');
@@ -233,6 +271,7 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
     }
     return storeSynced(result.draft, latest, storageKey);
   } catch (error) {
+    if (!isCurrentSession(controller.session, sessionOwner)) throw new ApiError('La sesión cambió durante la sincronización del borrador.', 0, 'SESSION_CONTEXT_CHANGED');
     // Un ID purgado, perdido o inaccesible se reemplaza con un borrador nuevo;
     // jamás se elimina la copia local hasta confirmar la creación y guardado.
     if (error.status !== 404 && error.code !== 'DRAFT_NOT_FOUND') throw error;
@@ -242,8 +281,10 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
       title: snapshot.title?.trim() || 'Sin título',
       body: snapshot.body || ''
     }, requestOptions);
+    assertSessionCurrent();
     if (replacement.status !== 'created' || !replacement.draft?.id) throw new ApiError('No se pudo recuperar la copia local como un nuevo borrador.', 502, 'DRAFT_RECOVERY_FAILED');
     let latest = await getLocalDraft(storageKey) || snapshot;
+    assertSessionCurrent();
     latest = { ...snapshot, ...latest, creationRequestId: replacementRequestId, letterId: replacement.draft.id };
     let finalDraft = replacement.draft;
     if (latest.title !== (replacement.draft.title || '') || latest.body !== (replacement.draft.body || '')) {
@@ -253,16 +294,20 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
         body: latest.body || '',
         expectedRevision: replacement.draft.revision || 1
       }, requestOptions);
+      assertSessionCurrent();
       if (saved.status !== 'saved' || !saved.draft) throw new ApiError('Se recuperó el borrador, pero falta confirmar la última edición.', 502, 'DRAFT_RECOVERY_SAVE_FAILED');
       finalDraft = saved.draft;
     }
     const oldStorageKey = storageKey;
     const targetKey = controller.localDraftKeyFor(`letter:${finalDraft.id}`);
     const persisted = { ...latest, letterId: finalDraft.id, revision: finalDraft.revision || 1, saving: false, saved: true, localOnly: false, pendingSync: false, conflict: false };
+    assertSessionCurrent();
     await putLocalDraft({ key: targetKey, ...persisted });
+    assertSessionCurrent();
     if (oldStorageKey !== targetKey) {
       controller.draftIdentity.set(oldStorageKey, targetKey);
       await deleteLocalDraft(oldStorageKey);
+      assertSessionCurrent();
     }
     const currentMatches = controller.state.editor && (controller.state.editor.letterId === snapshot.letterId || controller.state.editor.creationRequestId === snapshot.creationRequestId);
     if (currentMatches) {

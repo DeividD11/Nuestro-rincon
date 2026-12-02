@@ -2,6 +2,15 @@ import { getLocalDraft, putLocalDraft, deleteLocalDraft } from '../services/loca
 import { plainTextFromHtml, sanitizeRichHtml, showToast, escapeHtml, beginActionToast } from '../utils/dom.js';
 import { renderLetterBodyHtml, bindLetterImageLoading } from '../utils/letter-images.js';
 import { formatDate } from '../utils/format.js';
+import { captureSessionSnapshot, isCurrentSession } from '../utils/session-context.js';
+import { startBlobDownload } from '../utils/blob-download.js';
+
+function renderExportDateTime(value, timeZone) {
+  const label = escapeHtml(formatDate(value, { timeZone }));
+  const parsed = value ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return `<span>${label}</span>`;
+  return `<time datetime="${escapeHtml(parsed.toISOString())}">${label}</time>`;
+}
 
 export class LetterController {
     cacheLetterThread(data) {
@@ -34,7 +43,7 @@ export class LetterController {
         // todo el detalle sustituía el DOM bajo el dedo y podía desplazar el
         // scroll unos píxeles en Safari/Chrome móvil.
         const deliveryStatus = this.root?.querySelector?.('.letter-paper .delivery-status');
-        if (deliveryStatus) deliveryStatus.textContent = `Leída el ${formatDate(readAt)}`;
+        if (deliveryStatus) deliveryStatus.textContent = `Leída el ${formatDate(readAt, { timeZone: this.state.settings?.time_zone })}`;
       }
   
       // La lectura se confirma fuera del camino de navegación: no bloquea el
@@ -174,11 +183,16 @@ export class LetterController {
     }
 
     async openLetterForSend(letterId) {
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) throw new Error('No hay una sesión activa.');
       const data = await this.repository.get(letterId);
+      if (!isCurrentSession(this.session, owner)) return;
       if (data.letter.status !== 'draft') throw new Error('Esta carta ya no es un borrador.');
       this.rememberCurrentPage?.();
-      this.localDraftKey = this.localDraftKeyFor(`letter:${letterId}`);
-      const local = await getLocalDraft(this.localDraftKey);
+      const storageKey = this.localDraftKeyFor(`letter:${letterId}`);
+      const local = await getLocalDraft(storageKey);
+      if (!isCurrentSession(this.session, owner)) return;
+      this.localDraftKey = storageKey;
       const localIsNewer = Boolean(local?.savedAt
         && new Date(local.savedAt).getTime() > new Date(data.letter.updated_at || data.letter.created_at).getTime());
       this.state.editor = {
@@ -201,13 +215,23 @@ export class LetterController {
     }
 
     async openLocalDraftForSend(storageKey = '') {
-      const userId = String(this.session?.user?.id || '');
+      const owner = captureSessionSnapshot(this.session);
+      const userId = String(owner?.userId || '');
       const key = String(storageKey || this.state.localDraftPreview?.localDraftKey || '');
       if (!userId || !key.startsWith(`${userId}:`)) throw new Error('No se pudo verificar la identidad del borrador local.');
-      const local = await getLocalDraft(key);
       const fallback = this.state.localDraftPreview?.localDraftKey === key
         ? this.state.localDraftPreview
         : (this.state.localReplyDrafts || []).find(item => item.localDraftKey === key) || null;
+      let local = null;
+      try { local = await getLocalDraft(key); }
+      catch (error) {
+        if (!fallback || !['LOCAL_DRAFT_STORAGE_UNAVAILABLE', 'LOCAL_DRAFT_DATABASE_BLOCKED'].includes(String(error?.message || error?.code))) throw error;
+        if (!isCurrentSession(this.session, owner)) return;
+        if (typeof document !== 'undefined') {
+          showToast('El almacenamiento local no está disponible. Se utilizará la copia temporal de esta pantalla; no cierres ni recargues antes de guardar.', 'warning');
+        }
+      }
+      if (!isCurrentSession(this.session, owner)) return;
       const draft = local || fallback;
       if (!draft || draft.editingSent === true) throw new Error('No encontramos un borrador disponible para revisar. Actualiza la lista e inténtalo de nuevo.');
       this.localDraftKey = key;
@@ -225,11 +249,14 @@ export class LetterController {
       // La vista previa desde Borradores puede sincronizar antes de presentar
       // la confirmación, sin navegar ni reemplazar la tarjeta que recibió el foco.
       await this.previewSend({ manual: true });
+      if (!isCurrentSession(this.session, owner)) return;
     }
 
     async editLocalDraft(storageKey = '') {
+      const owner = captureSessionSnapshot(this.session);
       const key = storageKey || this.state.localDraftPreview?.localDraftKey || this.localDraftKeyFor('new');
       const local = await getLocalDraft(key);
+      if (!isCurrentSession(this.session, owner)) return;
       const fallback = this.state.localDraftPreview?.localDraftKey === key ? this.state.localDraftPreview : null;
       const draft = local || fallback;
       if (!draft) throw new Error('No encontramos la copia local del borrador. Actualiza la lista e inténtalo de nuevo.');
@@ -253,10 +280,14 @@ export class LetterController {
     }
 
     async editDraft(letterId) {
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) throw new Error('No hay una sesión activa.');
       const data = await this.repository.get(letterId);
+      if (!isCurrentSession(this.session, owner)) return;
       if (data.letter.status !== 'draft') throw new Error('Esta carta ya no es un borrador.');
       this.localDraftKey = this.localDraftKeyFor(`letter:${letterId}`);
       const local = await getLocalDraft(this.localDraftKey);
+      if (!isCurrentSession(this.session, owner)) return;
       const localIsNewer = Boolean(local?.savedAt && new Date(local.savedAt).getTime() > new Date(data.letter.updated_at || data.letter.created_at).getTime());
       this.state.editor = { letterId, creationRequestId: local?.creationRequestId || null, title: localIsNewer ? (local.title || '') : (data.letter.title || ''), body: localIsNewer ? (local.body || '') : (data.letter.body || ''), revision: data.letter.revision, parentLetterId: null, saving: false, saved: !localIsNewer, localOnly: localIsNewer, pendingSync: localIsNewer };
       this.routeRequestId++;
@@ -268,10 +299,15 @@ export class LetterController {
     }
 
     async startReply(letterId) {
-      const data = await this.repository.get(letterId);
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) throw new Error('No hay una sesión activa.');
+      const targetId = String(letterId || '');
+      if (!targetId) throw new Error('No se identificó la carta que quieres responder.');
+      const data = await this.repository.get(targetId);
+      if (!isCurrentSession(this.session, owner)) return;
       this.rememberCurrentPage?.();
-      this.localDraftKey = this.localDraftKeyFor(`reply:${letterId}:${crypto.randomUUID()}`);
-      this.state.editor = { letterId: null, creationRequestId: crypto.randomUUID(), title: `Re: ${data.letter.title || 'Tu carta'}`.slice(0,180), body: '', revision: 1, parentLetterId: letterId, saving: false, saved: false };
+      this.localDraftKey = this.localDraftKeyFor(`reply:${targetId}:${crypto.randomUUID()}`);
+      this.state.editor = { letterId: null, creationRequestId: crypto.randomUUID(), title: `Re: ${data.letter.title || 'Tu carta'}`.slice(0,180), body: '', revision: 1, parentLetterId: targetId, saving: false, saved: false };
       // Cada nueva acción «Responder» abre una respuesta vacía. Los borradores
       // anteriores solo se reanudan desde la sección Borradores.
       this.routeRequestId++;
@@ -299,7 +335,7 @@ export class LetterController {
       const modal = document.createElement('div');
       modal.className = 'modal-backdrop';
       modal.id = 'confirm-modal';
-      modal.innerHTML = `<section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="send-confirm-title" aria-describedby="send-confirm-description" tabindex="-1"><span class="eyebrow">Un último vistazo</span><h2 id="send-confirm-title">¿Enviar esta carta?</h2><p id="send-confirm-description">Después de enviarla quedará registrada como correspondencia y ya no se editará silenciosamente.</p><article class="letter-paper" style="padding:20px;margin-top:14px"><h2 style="font-size:23px">${escapeHtml(editor.title || 'Sin título')}</h2><div class="letter-body">${preview}</div></article><div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="dismiss-modal">Seguir revisando</button><button type="button" class="btn btn-primary" data-action="confirm-send">Enviar carta ↗</button></div></section>`;
+      modal.innerHTML = `<section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="send-confirm-title" aria-describedby="send-confirm-description" tabindex="-1"><span class="eyebrow">Un último vistazo</span><h2 id="send-confirm-title">¿Enviar esta carta?</h2><p id="send-confirm-description">Después de enviarla quedará registrada como correspondencia y ya no se editará silenciosamente.</p><article class="letter-paper" style="padding:20px;margin-top:14px"><h3 style="font:500 23px/1.2 var(--serif);margin:8px 0 22px;letter-spacing:-.025em;text-wrap:balance;overflow-wrap:anywhere">${escapeHtml(editor.title || 'Sin título')}</h3><div class="letter-body">${preview}</div></article><div class="modal-actions"><button type="button" class="btn btn-ghost" data-action="dismiss-modal">Seguir revisando</button><button type="button" class="btn btn-primary" data-action="confirm-send">Enviar carta ↗</button></div></section>`;
       this._modalPreviousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this._modalScrollY = window.scrollY || window.pageYOffset || 0;
       this._modalPreviousOverflow = document.body.style.overflow;
@@ -352,39 +388,60 @@ export class LetterController {
     }
 
     async confirmSend() {
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) throw new Error('No hay una sesión activa.');
       const editor = { ...this.state.editor, ...this.readEditorFromDom() };
       const title = editor.title.trim() || 'Sin título';
       const feedback = beginActionToast('Preparando la entrega de tu carta…');
+      const assertCurrentOwner = () => {
+        if (!isCurrentSession(this.session, owner)) {
+          const error = new Error('SESSION_CHANGED');
+          error.code = 'SESSION_CHANGED';
+          error.silent = true;
+          throw error;
+        }
+      };
       let result;
       try {
       if (editor.parentLetterId) {
         feedback.update('Entregando tu respuesta y notificando a la otra persona…');
         result = await this.repository.reply({ parentLetterId: editor.parentLetterId, creationRequestId: editor.creationRequestId || crypto.randomUUID(), title, body: editor.body });
+        assertCurrentOwner();
         if (result.status !== 'created') throw new Error('No se pudo enviar la respuesta.');
         await deleteLocalDraft(this.localDraftKey);
+        assertCurrentOwner();
         this.localDraftKey = this.localDraftKeyFor(`new:${crypto.randomUUID()}`);
       } else {
         if (!editor.letterId) {
           feedback.update('Sincronizando el borrador con el servidor…');
           await this.saveDraft(true);
+          assertCurrentOwner();
         }
         const current = this.state.editor;
         if (!current?.letterId || current.localOnly || current.conflict) throw new Error('El borrador no está sincronizado. No se envió la versión del servidor.');
         feedback.update('Verificando la versión guardada y entregando tu carta…');
         result = await this.repository.sendDraft({ letterId: current.letterId, expectedRevision: current.revision || 1 });
+        assertCurrentOwner();
         if (result.status === 'recipient_unavailable') throw new Error('Tu borrador está guardado, pero la segunda cuenta todavía no está creada. Cuando tu esposa se registre podrás enviarlo.');
         if (result.status !== 'sent' && result.status !== 'already_sent') throw new Error('No se pudo enviar la carta.');
         await deleteLocalDraft(this.localDraftKeyFor(`letter:${current.letterId}`));
+        assertCurrentOwner();
         try { localStorage.removeItem(this.emergencyDraftStorageKey()); } catch {}
         this.localDraftKey = null;
       }
       feedback.update('El servidor confirmó la entrega. Actualizando tus cartas enviadas…');
+      assertCurrentOwner();
       this.closeModal();
       this.state.editor = null;
       this.invalidateRouteCache();
       await this.openRoute('sent', true, { focus: true, skipHistory: true });
+      assertCurrentOwner();
       feedback.success('Tu carta se envió y la carpeta Enviadas ya está actualizada.');
       } catch (error) {
+        if (!isCurrentSession(this.session, owner) || error?.code === 'SESSION_CHANGED') {
+          feedback.dismiss();
+          return;
+        }
         feedback.error(error.message || 'No se pudo enviar tu carta.');
         error.actionFeedbackShown = true;
         throw error;
@@ -423,9 +480,12 @@ export class LetterController {
     }
 
     async startEditSentLetter(letterId) {
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) throw new Error('No hay una sesión activa.');
       const targetId = String(letterId || '');
       if (!targetId) throw new Error('No se identificó la carta que quieres editar.');
       const data = await this.repository.get(targetId);
+      if (!isCurrentSession(this.session, owner)) return;
       const letter = data?.letter;
       if (!letter || letter.status !== 'sent' || String(letter.sender_id) !== String(this.session?.user?.id)) {
         throw new Error('Solo puedes editar las cartas y respuestas que tú has enviado.');
@@ -433,6 +493,7 @@ export class LetterController {
       this.rememberCurrentPage?.();
       this.localDraftKey = this.localDraftKeyFor(`edit-sent:${targetId}`);
       const local = await getLocalDraft(this.localDraftKey);
+      if (!isCurrentSession(this.session, owner)) return;
       const localIsNewer = Boolean(local?.savedAt
         && new Date(local.savedAt).getTime() > new Date(letter.updated_at || letter.sent_at || letter.created_at).getTime());
       this.previousListRoute = ['inbox','sent','drafts','favorites','archive','trash'].includes(this.state.route)
@@ -466,12 +527,15 @@ export class LetterController {
       if (!editor?.editingSent || !editor.letterId) throw new Error('No hay una carta enviada en edición.');
       if (!plainTextFromHtml(editor.body || '').trim()) throw new Error('El contenido de la carta no puede quedar vacío.');
       if (plainTextFromHtml(editor.body || '').length > 100000) throw new Error('La carta supera el límite de 100.000 caracteres.');
+      const owner = captureSessionSnapshot(this.session);
+      if (!owner) throw new Error('No hay una sesión activa.');
       const feedback = beginActionToast('Guardando los cambios de la carta enviada…');
       this.state.editor = { ...editor, saving: true };
       const storageKey = this.localDraftKey || this.localDraftKeyFor(`edit-sent:${editor.letterId}`);
       try {
         feedback.update('Conservando una copia local de tus cambios…');
         await putLocalDraft({ key: storageKey, ...editor, editingSent: true, localOnly: true, pendingSync: false, savedAt: new Date().toISOString() });
+        if (!isCurrentSession(this.session, owner)) { feedback.dismiss(); return null; }
         feedback.update('Enviando los cambios al servidor y comprobando la versión…');
         const result = await this.repository.editSent({
           letterId: editor.letterId,
@@ -479,20 +543,24 @@ export class LetterController {
           body: editor.body,
           expectedRevision: Number(editor.revision || 1)
         });
+        if (!isCurrentSession(this.session, owner)) { feedback.dismiss(); return null; }
         if (result?.status === 'conflict') {
           throw new Error('Esta carta cambió en otra sesión. Tus cambios permanecen guardados en este dispositivo; vuelve a abrirla y compara la versión actual antes de guardar de nuevo.');
         }
         if (result?.status !== 'saved') throw new Error('El servidor no confirmó los cambios de la carta.');
         await deleteLocalDraft(storageKey);
+        if (!isCurrentSession(this.session, owner)) { feedback.dismiss(); return null; }
         this.state.editor = null;
         this.invalidateRouteCache();
         feedback.update('Cambios confirmados. Actualizando la carta…');
         const previous = this.navigationHistory?.at?.(-1);
         if (previous?.route === 'letter' && String(previous.letterId) === String(editor.letterId)) this.navigationHistory.pop();
         await this.openLetter(editor.letterId, true, null, { skipHistory: true });
+        if (!isCurrentSession(this.session, owner)) { feedback.dismiss(); return null; }
         feedback.success('Los cambios de tu carta se guardaron correctamente.');
         return result;
       } catch (error) {
+        if (!isCurrentSession(this.session, owner)) { feedback.dismiss(); return null; }
         this.state.editor = { ...editor, saving: false, saved: false, localOnly: true };
         feedback.error(error.message || 'No se pudieron guardar los cambios.');
         error.actionFeedbackShown = true;
@@ -539,9 +607,9 @@ export class LetterController {
           const recipient = escapeHtml(item.recipientName || 'Destinatario');
           const itemTitle = escapeHtml(item.title || (index === 0 ? 'Carta original' : 'Respuesta'));
           const label = item.reply_to_letter_id ? `Respuesta ${index}` : 'Carta original';
-          const date = escapeHtml(formatDate(item.sent_at || item.created_at));
+          const date = renderExportDateTime(item.sent_at || item.created_at);
           const body = renderLetterBodyHtml(item.body || '', { eagerImages: true, showPlaceholder: false });
-          return `<article class="pdf-letter"><h2>${itemTitle}</h2><div class="pdf-meta"><span>${escapeHtml(label)}</span><span>De: ${sender}</span><span>Para: ${recipient}</span><span>${date}</span></div><div class="pdf-body">${body}</div><footer class="pdf-closing"><p class="pdf-signature">Con cariño, ${sender}</p><p class="pdf-index">Mensaje ${index + 1} de ${ordered.length}</p></footer></article>`;
+          return `<article class="pdf-letter"><h2>${itemTitle}</h2><div class="pdf-meta"><span>${escapeHtml(label)}</span><span>De: ${sender}</span><span>Para: ${recipient}</span>${date}</div><div class="pdf-body">${body}</div><footer class="pdf-closing"><p class="pdf-signature">Con cariño, ${sender}</p><p class="pdf-index">Mensaje ${index + 1} de ${ordered.length}</p></footer></article>`;
         }).join('');
 
         root = document.createElement('main');
@@ -654,18 +722,16 @@ export class LetterController {
       const title = escapeHtml(letter.title || 'Sin título');
       const sender = escapeHtml(letter.senderName || 'Remitente');
       const recipient = escapeHtml(letter.recipientName || 'Destinatario');
-      const date = escapeHtml(new Date(letter.sent_at || letter.created_at).toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' }));
+      const dateValue = letter.sent_at || letter.created_at;
+      const date = renderExportDateTime(dateValue, this.state.settings?.time_zone);
       const body = sanitizeRichHtml(letter.body || '');
-      const documentHtml = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;padding:32px;background:#f4eee5;color:#403630;font:16px/1.8 Georgia,serif}.letter{max-width:760px;margin:24px auto;padding:clamp(28px,7vw,64px);background:#fffdf8;border:1px solid #eadfd2}.meta{display:flex;flex-wrap:wrap;gap:12px;color:#88776e;font:12px/1.5 Arial,sans-serif;border-bottom:1px solid #eadfd2;padding-bottom:18px;margin-bottom:26px}.body{overflow-wrap:anywhere}.body p{margin:.5em 0}.body blockquote{border-left:2px solid #c89f91;padding-left:15px;color:#765d52}</style></head><body><main class="letter"><h1>${title}</h1><div class="meta"><span>De: ${sender}</span><span>Para: ${recipient}</span><span>${date}</span></div><div class="body">${body}</div><p><em>Con cariño, ${sender}</em></p></main></body></html>`;
+      const documentHtml = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;padding:32px;background:#f4eee5;color:#403630;font:16px/1.8 Georgia,serif}.letter{max-width:760px;margin:24px auto;padding:clamp(28px,7vw,64px);background:#fffdf8;border:1px solid #eadfd2}.meta{display:flex;flex-wrap:wrap;gap:12px;color:#88776e;font:12px/1.5 Arial,sans-serif;border-bottom:1px solid #eadfd2;padding-bottom:18px;margin-bottom:26px}.body{overflow-wrap:anywhere}.body p{margin:.5em 0}.body blockquote{border-left:2px solid #c89f91;padding-left:15px;color:#765d52}</style></head><body><main class="letter"><h1>${title}</h1><div class="meta"><span>De: ${sender}</span><span>Para: ${recipient}</span>${date}</div><div class="body">${body}</div><p><em>Con cariño, ${sender}</em></p></main></body></html>`;
       const blob = new Blob([`\ufeff${documentHtml}`], { type: 'text/html;charset=utf-8' });
       this.downloadBlob(blob, `${this.fileName(letter.title)}.html`);
     }
 
     downloadBlob(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url; anchor.download = filename; anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return startBlobDownload(blob, filename, { revokeDelayMs: 15_000 });
     }
 
     fileName(title) { return (title || 'carta').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'carta'; }

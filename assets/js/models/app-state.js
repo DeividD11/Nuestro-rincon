@@ -23,5 +23,6 @@ export class AppState {
     this.routeError = null;
     this.routeNotice = null;
     this.trashBulkActionPending = false;
+    this.draftBulkActionPending = false;
   }
 }

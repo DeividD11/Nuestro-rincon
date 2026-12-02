@@ -51,7 +51,7 @@
 
 El bucket `private-media` debe permanecer privado y permitir solo `image/jpeg`, `image/png` y `image/webp`, con un máximo de 5 MiB por objeto. No se crean políticas públicas: las operaciones las firma `letters-api` con la credencial privada inyectada por Supabase, después de comprobar la sesión propia y la pertenencia al contenido. La migración `20261123193000_private_media_and_profile_avatars.sql` añade `user_profiles.avatar_path`; el bucket se crea/actualiza desde Dashboard o Storage API, nunca mediante escritura SQL a `storage.buckets`. Consulta [`MEDIA_AND_AVATARS.md`](MEDIA_AND_AVATARS.md).
 
-Las URLs firmadas de lectura duran 24 horas y funcionan como credenciales temporales; no deben publicarse ni registrarse en logs. El proyecto local aún no cifra imágenes de extremo a extremo y no incorpora un recolector de objetos huérfanos.
+Las URLs firmadas de lectura duran como máximo 1 hora y funcionan como credenciales temporales; no deben publicarse ni registrarse en logs. El proyecto no cifra imágenes de extremo a extremo. El paquete local añade limpieza programada con treinta días de gracia; hasta que se desplieguen migración, worker y secretos, la limpieza periódica no está activa en producción.
 
 ## Operación
 

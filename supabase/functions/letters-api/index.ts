@@ -1,9 +1,8 @@
 import { sendNotification, setVapidDetails } from 'web-push';
-import { createPrivateUploadUrl, createPrivateReadUrl, createPrivateThumbnailUrl, createPrivateDisplayUrl, createPrivateAvatarUrl, privateObjectExists, deletePrivateObject } from '../_shared/storage.ts';
+import { createPrivateUploadUrl, createPrivateReadUrl, createPrivateThumbnailUrl, createPrivateDisplayUrl, createPrivateAvatarUrlWithExpiry, privateObjectExists, deletePrivateObject } from '../_shared/storage.ts';
 import {
   corsHeaders, dbRequest, errorStatus, jsonResponse, nowIso, patchRows,
-  readJson, requireSession, rpc, sanitizeRichHtml, selectOne, selectCursorPageRows, selectRows, sha256Hex,
-  hmacSha256Hex, broadcastPublicRealtime
+  readJson, requireSession, rpc, sanitizeRichHtml, selectOne, selectCursorPageRows, selectRows, sha256Hex
 } from '../_shared/core.ts';
 
 const LETTER_FIELDS = 'id,thread_id,sender_id,recipient_id,reply_to_letter_id,title,body,status,revision,created_at,updated_at,sent_at,content_purged_at,creation_request_id';
@@ -48,39 +47,9 @@ function actionRateGroup(action: string): 'letter_list' | 'read' | 'write' | 'se
   // URL firmada tras validar sesión, propietario y pertenencia al hilo. No
   // escriben datos; deben compartir el límite de lectura para que una lista
   // extensa de cartas o notificaciones no agote el cupo de operaciones críticas.
-  if (['dashboard', 'get', 'notifications', 'notifications:realtime', 'notification:read', 'settings:get', 'push:config', 'sessions', 'media:sign-letter-image', 'media:sign-letter-thumbnail', 'media:sign-letter-thumbnails'].includes(action)) return 'read';
+  if (['dashboard', 'get', 'notifications', 'notification:read', 'settings:get', 'push:config', 'sessions', 'media:sign-letter-image', 'media:sign-letter-thumbnail', 'media:sign-letter-thumbnails'].includes(action)) return 'read';
   if (['purge', 'purge:bulk', 'draft:trash:bulk', 'media:cleanup-pending', 'session:revoke', 'sessions:revoke-others', 'media:prepare-upload', 'push:subscribe', 'push:unsubscribe', 'profile:avatar:set', 'profile:avatar:remove'].includes(action)) return 'security';
   return 'write';
-}
-
-function addNotificationRefreshTargets(targets: Set<string>, ...userIds: unknown[]): void {
-  for (const value of userIds) {
-    const id = String(value || '');
-    if (/^[0-9a-f-]{36}$/i.test(id)) targets.add(id);
-  }
-}
-
-async function publishNotificationChanges(userIds: Iterable<string>): Promise<void> {
-  const unique = [...new Set(userIds)].filter(id => /^[0-9a-f-]{36}$/i.test(id));
-  const now = nowIso();
-  await Promise.all(unique.map(async userId => {
-    // El tema está aislado por sesión, no solo por usuario. Una sesión revocada
-    // o expirada deja de recibir publicaciones aunque conserve un socket abierto.
-    const sessions = await selectRows<Record<string, unknown>>('user_sessions', {
-      select: 'id', user_id: `eq.${userId}`, revoked_at: 'is.null',
-      idle_expires_at: `gt.${now}`, absolute_expires_at: `gt.${now}`,
-      order: 'last_seen_at.desc', limit: '30'
-    });
-    await Promise.all(sessions.map(async session => {
-      const sessionId = String(session.id || '');
-      if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return;
-      const signature = await hmacSha256Hex(`nuestro-rincon:notifications:v1:${userId}:${sessionId}`);
-      const topic = `nr-notifications-v1-${signature}`;
-      // El canal público funciona como capacidad aleatoria de una sesión activa.
-      // No transporta IDs de cartas, nombres, asuntos ni contenido privado.
-      await broadcastPublicRealtime(topic, 'notifications_changed', { version: 1, at: nowIso() });
-    }));
-  }));
 }
 
 async function dispatchPushForLetter(letterId: string | null, recipientId: string | null) {
@@ -435,7 +404,7 @@ async function validateLetterImages(html: string, baseLetterId: string, ownerId:
 
 async function bodyWithSignedImages(row: Record<string, unknown>) {
   let html = sanitizeRichHtml(row.body);
-  const tags = [...html.matchAll(/<img data-image-path="([^"]+)" alt="([^"]*)">/gi)];
+  const tags = [...html.matchAll(/<img data-image-path="([^"]+)" alt="([^"]*)"([^>]*)>/gi)];
   if (!tags.length) return html;
 
   // Firmar imágenes en paralelo y usar una variante de lectura optimizada.
@@ -444,17 +413,27 @@ async function bodyWithSignedImages(row: Record<string, unknown>) {
     const fullTag = tag[0];
     const path = tag[1];
     const alt = tag[2];
+    const attributes = tag[3] || '';
+    const width = attributes.match(/\bwidth="(\d{1,4})"/)?.[1] || '';
+    const height = attributes.match(/\bheight="(\d{1,4})"/)?.[1] || '';
+    const validDimension = (value: string) => {
+      const parsed = Number(value);
+      return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 2048 ? String(parsed) : '';
+    };
+    const safeWidth = validDimension(width);
+    const safeHeight = validDimension(height);
+    const dimensions = `${safeWidth ? ` width="${safeWidth}"` : ''}${safeHeight ? ` height="${safeHeight}"` : ''}`;
     const match = path.match(LETTER_MEDIA_PATH);
     const baseAllowed = Boolean(match && (match[1] === String(row.id) || match[1] === String(row.reply_to_letter_id || '')));
     const ownerAllowed = Boolean(match && match[2] === String(row.sender_id));
     if (!baseAllowed || !ownerAllowed) return { fullTag, replacement: '' };
     try {
-      const signed = (await createPrivateDisplayUrl(path, 86400)).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      const signed = (await createPrivateDisplayUrl(path, 3600)).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
       const safePath = path.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      const safeAlt = alt.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      // `alt` ya viene escapado por el saneador HTML que generó la etiqueta.
       return {
         fullTag,
-        replacement: `<img src="${signed}" data-image-path="${safePath}" alt="${safeAlt}" loading="lazy" decoding="async" fetchpriority="low">`
+        replacement: `<img src="${signed}" data-image-path="${safePath}" alt="${alt}"${dimensions} loading="lazy" decoding="async" fetchpriority="low">`
       };
     } catch {
       // Un fallo al firmar una imagen no debe impedir leer el resto de la carta.
@@ -474,8 +453,8 @@ async function readProfile(userId: string) {
     select: 'user_id,display_name,avatar_path', user_id: `eq.${userId}`
   });
   const avatarPath = profile?.avatar_path ? String(profile.avatar_path) : null;
-  const avatarUrl = avatarPath ? await createPrivateAvatarUrl(avatarPath, 86400).catch(() => null) : null;
-  return { avatarPath, avatarUrl };
+  const avatarGrant = avatarPath ? await createPrivateAvatarUrlWithExpiry(avatarPath, 3600).catch(() => null) : null;
+  return { avatarPath, avatarUrl: avatarGrant?.url || null, avatarUrlExpiresAt: avatarGrant?.expiresAt || null };
 }
 
 async function checkedLetter(letterId: string, userId: string) {
@@ -547,7 +526,7 @@ async function processPendingPrivateMediaCleanup(limit = 8): Promise<{ processed
   let retries = 0;
   for (const job of jobs) {
     if (!job?.id || typeof job.object_path !== 'string'
-      || !/^letters\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(job.object_path)) {
+      || !/^(?:letters\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}|[0-9a-f-]{36}\/avatars\/[0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i.test(job.object_path)) {
       // El path también está validado por el CHECK SQL; esta segunda barrera evita
       // que un dato mal formado llegue a la API de Storage.
       if (job?.id) {
@@ -584,15 +563,10 @@ async function processPendingPrivateMediaCleanup(limit = 8): Promise<{ processed
 }
 
 async function handleAction(
-  action: string, body: Record<string, unknown>, session: Awaited<ReturnType<typeof requireSession>>,
-  notificationTargets: Set<string> = new Set()
+  action: string, body: Record<string, unknown>, session: Awaited<ReturnType<typeof requireSession>>
 ) {
   const userId = session.userId;
   switch (action) {
-    case 'notifications:realtime': {
-      const signature = await hmacSha256Hex(`nuestro-rincon:notifications:v1:${userId}:${session.sessionId}`);
-      return { topic: `nr-notifications-v1-${signature}`, protocolVersion: '1.0.0' };
-    }
     case 'dashboard': {
       const [inbox, sent, drafts] = await Promise.all([
         fetchLetterList(userId, 'inbox', '', 0, 5),
@@ -679,7 +653,6 @@ async function handleAction(
         p_expected_revision: Number(body.expectedRevision || 1)
       });
       if (result?.status === 'saved' && result?.unchanged !== true) {
-        addNotificationRefreshTargets(notificationTargets, userId, letter.recipient_id);
         try { await processPendingPrivateMediaCleanup(8); }
         catch (error) { console.error('media cleanup deferred after sent edit', errorStatus(error).code); }
       }
@@ -694,7 +667,6 @@ async function handleAction(
       if (state?.trashed_at) return { status: 'discarded', letterId: letter.id };
       const result = await rpc<Record<string, unknown>>('send_letter_draft', { p_sender_id: userId, p_letter_id: letter.id, p_expected_revision: Number(body.expectedRevision || 1) });
       if (['sent', 'already_sent'].includes(String(result?.status))) {
-        addNotificationRefreshTargets(notificationTargets, userId, letter.recipient_id);
       }
       return result;
     }
@@ -705,7 +677,6 @@ async function handleAction(
       await validateLetterImages(html, String(parent.id), userId);
       if (!stripTags(html).trim()) throw new Error('INVALID_INPUT');
       const result = await rpc<Record<string, unknown>>('create_letter_reply', { p_actor_id: userId, p_parent_letter_id: parent.id, p_creation_request_id: String(body.creationRequestId || crypto.randomUUID()), p_title: String(body.title || '').slice(0,180), p_body: html });
-      if (String(result?.status) === 'created') addNotificationRefreshTargets(notificationTargets, userId, parent.sender_id);
       return result;
     }
     case 'read': {
@@ -715,7 +686,6 @@ async function handleAction(
       if (!thread || ![thread.participant_a_id, thread.participant_b_id].includes(userId)) throw new Error('LETTER_NOT_FOUND');
       const result = await rpc('mark_thread_letters_read', { p_user_id: userId, p_thread_id: threadId });
       const otherParticipant = String(thread.participant_a_id) === userId ? thread.participant_b_id : thread.participant_a_id;
-      addNotificationRefreshTargets(notificationTargets, otherParticipant);
       return result;
     }
     case 'favorite': {
@@ -738,7 +708,6 @@ async function handleAction(
         ? await rpc<Record<string, unknown>>('withdraw_sent_letter_to_draft', { p_user_id: userId, p_letter_id: letter.id })
         : await rpc<Record<string, unknown>>('move_letter_to_trash', { p_user_id: userId, p_letter_id: letter.id });
       if (!['failed', 'not_found'].includes(String(result?.status))) {
-        addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
       }
       return result;
     }
@@ -769,7 +738,6 @@ async function handleAction(
     case 'restore': {
       const letter = await checkedLetter(String(body.letterId || ''), userId);
       const result = await rpc<Record<string, unknown>>('restore_letter_from_trash', { p_user_id: userId, p_letter_id: letter.id });
-      if (!['failed', 'not_found'].includes(String(result?.status))) addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
       return result;
     }
     case 'purge:bulk': {
@@ -787,7 +755,6 @@ async function handleAction(
           });
           const status = String(result?.status || 'failed');
           if (['purged', 'already_purged', 'pending_other_participant', 'already_confirmed_waiting'].includes(status)) {
-            addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
           }
           if (status === 'purged' || status === 'already_purged') hasPurged = true;
           items.push({
@@ -820,7 +787,6 @@ async function handleAction(
       const letter = await checkedLetter(String(body.letterId || ''), userId);
       const result = await rpc<Record<string, unknown>>('confirm_letter_permanent_deletion', { p_user_id: userId, p_letter_id: letter.id });
       if (['purged', 'already_purged', 'pending_other_participant', 'already_confirmed_waiting'].includes(String(result?.status))) {
-        addNotificationRefreshTargets(notificationTargets, userId, letter.sender_id, letter.recipient_id);
       }
       if (result?.status === 'purged') {
         try {
@@ -880,7 +846,6 @@ async function handleAction(
       const id = String(body.notificationId || '');
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('INVALID_INPUT');
       await patchRows('notifications', { id: `eq.${id}`, user_id: `eq.${userId}`, read_at: 'is.null' }, { read_at: nowIso() });
-      addNotificationRefreshTargets(notificationTargets, userId);
       return { status: 'read' };
     }
     case 'push:config': {
@@ -962,7 +927,7 @@ async function handleAction(
         if (base.status !== 'sent' || base.recipient_id !== userId || match[1] !== String(base.id)) throw new Error('LETTER_NOT_FOUND');
       }
       if (!(await privateObjectExists(path))) throw new Error('MEDIA_OBJECT_NOT_FOUND');
-      return { signedUrl: await createPrivateReadUrl(path, 86400) };
+      return { signedUrl: await createPrivateReadUrl(path, 3600) };
     }
     case 'media:sign-letter-thumbnails': {
       const rawItems = body.items;
@@ -995,7 +960,7 @@ async function handleAction(
         if (!allowed) return { letterId: item.letterId, path: item.path, signedUrl: null };
         try {
           if (!(await privateObjectExists(item.path))) return { letterId: item.letterId, path: item.path, signedUrl: null };
-          const signedUrl = await createPrivateThumbnailUrl(item.path, 86400);
+          const signedUrl = await createPrivateThumbnailUrl(item.path, 3600);
           return { letterId: item.letterId, path: item.path, signedUrl };
         } catch {
           return { letterId: item.letterId, path: item.path, signedUrl: null };
@@ -1012,8 +977,8 @@ async function handleAction(
       if (!allowedBaseIds.includes(match[1]) || match[2] !== String(letter.sender_id)) throw new Error('LETTER_NOT_FOUND');
       if (!(await privateObjectExists(path))) throw new Error('MEDIA_OBJECT_NOT_FOUND');
       const signedUrl = body.optimized === false
-        ? await createPrivateReadUrl(path, 86400)
-        : await createPrivateThumbnailUrl(path, 86400);
+        ? await createPrivateReadUrl(path, 3600)
+        : await createPrivateThumbnailUrl(path, 3600);
       return { signedUrl };
     }
     case 'profile:avatar:set': {
@@ -1033,13 +998,14 @@ async function handleAction(
       });
       if (!rows?.length) throw new Error('PROFILE_UPDATE_FAILED');
       if (previous?.avatar_path && String(previous.avatar_path) !== path) await deletePrivateObject(String(previous.avatar_path)).catch(() => {});
-      return { profile: { avatarPath: path, avatarUrl: await createPrivateAvatarUrl(path, 86400) } };
+      const avatarGrant = await createPrivateAvatarUrlWithExpiry(path, 3600);
+      return { profile: { avatarPath: path, avatarUrl: avatarGrant.url, avatarUrlExpiresAt: avatarGrant.expiresAt } };
     }
     case 'profile:avatar:remove': {
       const previous = await selectOne<Record<string, unknown>>('user_profiles', { select: 'avatar_path', user_id: `eq.${userId}` });
       await patchRows('user_profiles', { user_id: `eq.${userId}` }, { avatar_path: null, updated_at: nowIso() });
       if (previous?.avatar_path) await deletePrivateObject(String(previous.avatar_path)).catch(() => {});
-      return { profile: { avatarPath: null, avatarUrl: null } };
+      return { profile: { avatarPath: null, avatarUrl: null, avatarUrlExpiresAt: null } };
     }
     case 'settings:get': {
       let settings = await selectOne<Record<string,unknown>>('user_settings', { select: 'user_id,theme,locale,time_zone,in_app_notifications_enabled', user_id: `eq.${userId}` });
@@ -1137,8 +1103,7 @@ Deno.serve(async (req: Request) => {
       headers.set('Retry-After', String(retryAfter));
       return jsonResponse(req, { ok: false, code: 'RATE_LIMITED', retryAfterSeconds: retryAfter, message: 'Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.' }, 429, headers);
     }
-    const notificationTargets = new Set<string>();
-    const result = await handleAction(action, body, session, notificationTargets);
+    const result = await handleAction(action, body, session);
     const backgroundTasks: Promise<unknown>[] = [];
     if ((action === 'draft:send' || action === 'reply') && isRecord(result) && isRecord(result.letter)) {
       const successfulSend = action === 'draft:send'
@@ -1152,13 +1117,6 @@ Deno.serve(async (req: Request) => {
         });
         backgroundTasks.push(pushTask);
       }
-    }
-    if (notificationTargets.size) {
-      const realtimeTask = publishNotificationChanges(notificationTargets).catch(error => {
-        const diagnostic = error instanceof Error ? error.message.split(':')[0] : 'REALTIME_BROADCAST_FAILED';
-        console.error('notification realtime broadcast failed', /^[A-Z0-9_-]{1,80}$/i.test(diagnostic) ? diagnostic : 'REALTIME_BROADCAST_FAILED');
-      });
-      backgroundTasks.push(realtimeTask);
     }
     if (backgroundTasks.length) {
       const edgeRuntime = (globalThis as typeof globalThis & { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;

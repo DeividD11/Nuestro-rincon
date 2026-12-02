@@ -9,3 +9,8 @@ import_map = "./functions/auth-api/deno.json"
 [functions.letters-api]
 verify_jwt = false
 import_map = "./functions/letters-api/deno.json"
+
+# Solo acepta un token de servicio propio; no usa Supabase Auth/JWT del usuario.
+[functions.media-cleanup-worker]
+verify_jwt = false
+import_map = "./functions/media-cleanup-worker/deno.json"

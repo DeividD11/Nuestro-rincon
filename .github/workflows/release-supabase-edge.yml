@@ -28,6 +28,7 @@ jobs:
       PROJECT_REF: ${{ vars.NR_SUPABASE_PROJECT_REF }}
       NR_RECONCILE_PROJECT_REF: ${{ vars.NR_RECONCILE_PROJECT_REF }}
       NR_RECONCILE_DATABASE_URL: ${{ secrets.NR_RECONCILE_DATABASE_URL }}
+      NR_MEDIA_CLEANUP_TOKEN: ${{ secrets.NR_MEDIA_CLEANUP_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -63,6 +64,7 @@ jobs:
           test "$NR_RECONCILE_PROJECT_REF" = "$PROJECT_REF"
           test -n "$SUPABASE_ACCESS_TOKEN"
           test -n "$NR_RECONCILE_DATABASE_URL"
+          test -n "$NR_MEDIA_CLEANUP_TOKEN"
           test "${{ github.event.inputs.confirm_production_release }}" = 'YES'
 
       - name: Run all local release gates
@@ -81,11 +83,21 @@ jobs:
       - name: Block release unless every RPC matches the checked contract
         run: npm run supabase:reconcile:readonly
 
+      - name: Configure protected cleanup worker token
+        run: |
+          set -Eeuo pipefail
+          secret_file="$RUNNER_TEMP/media-cleanup.env"
+          trap 'rm -f "$secret_file"' EXIT
+          printf 'NR_MEDIA_CLEANUP_TOKEN=%s\n' "$NR_MEDIA_CLEANUP_TOKEN" > "$secret_file"
+          chmod 600 "$secret_file"
+          supabase secrets set --env-file "$secret_file" --project-ref "$PROJECT_REF"
+
       - name: Deploy custom-auth Edge Functions
         run: |
-          # verify_jwt=false se conserva en supabase/config.toml: el backend valida sus sesiones opacas.
+          # verify_jwt=false se conserva: cada endpoint valida su propio token de aplicación/servicio.
           supabase functions deploy auth-api --project-ref "$PROJECT_REF"
           supabase functions deploy letters-api --project-ref "$PROJECT_REF"
+          supabase functions deploy media-cleanup-worker --project-ref "$PROJECT_REF"
 
       - name: Record deployed function inventory
         run: supabase functions list --project-ref "$PROJECT_REF"

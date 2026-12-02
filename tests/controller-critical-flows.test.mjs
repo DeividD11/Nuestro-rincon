@@ -291,6 +291,27 @@ test('SettingsController renueva el avatar cuando falta el nodo y adopta el mism
   assert.equal(updates, 1);
 });
 
+
+test('SettingsController reemplaza la firma de avatar vencida aunque el nodo siga en memoria', () => {
+  let updatedUrl = null;
+  const avatar = { querySelector: () => ({ complete: true, naturalWidth: 256 }) };
+  const controller = Object.create(SettingsController.prototype);
+  controller.session = { user: { displayName: 'Cuenta de prueba' } };
+  controller.state = { profile: { avatarPath: 'u/avatars/a.webp', avatarUrl: 'old-signed-url', avatarUrlExpiresAt: new Date(Date.now() - 1000).toISOString() } };
+  controller.root = { querySelector: selector => selector === '.user-mini .avatar' ? avatar : null };
+  controller.view = { avatarNodeCache: {
+    avatarIdentity: profile => profile.avatarPath || '',
+    hasSidebarImage: () => true,
+    adopt: () => {}
+  } };
+  controller.updateAvatarPreview = url => { updatedUrl = url; };
+  controller.syncAvatarFromProfile(controller.state.profile, {
+    avatarPath: 'u/avatars/a.webp', avatarUrl: 'new-signed-url',
+    avatarUrlExpiresAt: new Date(Date.now() + 50 * 60 * 1000).toISOString()
+  });
+  assert.equal(updatedUrl, 'new-signed-url');
+});
+
 test('SettingsController detiene el poller al abandonar la sesión', () => {
   let stopped = 0;
   const controller = Object.create(SettingsController.prototype);

@@ -73,6 +73,13 @@ export class AvatarNodeCache {
     else if (preview) this.settingsPreviewNode = preview;
   }
 
+
+  destroy() {
+    this.sidebarNode = null;
+    this.settingsPreviewNode = null;
+    this.identity = '';
+  }
+
   reconcileRestoredSidebarImage() {
     const container = this.root.querySelector?.('.user-mini .avatar') || this.sidebarNode;
     const image = container?.querySelector?.('img');

@@ -1,7 +1,7 @@
 {
   "format": "nuestro-rincon-edge-rpc-contract",
   "version": 1,
-  "source": "supabase/functions/auth-api and supabase/functions/letters-api",
+  "source": "supabase/functions/auth-api, supabase/functions/letters-api and supabase/functions/media-cleanup-worker",
   "principles": {
     "securityDefiner": false,
     "anonExecute": false,
@@ -69,6 +69,10 @@
     {
       "name": "edit_sent_letter_content",
       "arguments": "p_sender_id uuid, p_letter_id uuid, p_title text, p_body text, p_expected_revision integer"
+    },
+    {
+      "name": "enqueue_stale_private_media_cleanup_jobs",
+      "arguments": "p_limit integer, p_now timestamp with time zone"
     },
     {
       "name": "finish_private_media_cleanup_job",

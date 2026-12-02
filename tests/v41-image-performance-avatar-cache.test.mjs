@@ -40,7 +40,7 @@ test('Configuración consulta AvatarNodeCache y no crea una segunda imagen al vo
   const view = await read('../assets/js/views/settings-view.js');
   assert.match(view, /view\.avatarNodeCache\?\.hasSettingsPreview\?\.\(state\.profile\)/);
   assert.doesNotMatch(view, /_settingsAvatarPreviewNode/);
-  assert.match(view, /const avatarPreview = hasReusablePreview \? ''/);
+  assert.match(view, /const avatarPreview = hasReusablePreview\s*\? ''/);
 });
 
 test('avatar lateral tiene placeholder, shimmer y spinner circular, con el tamaño compacto de la barra', async () => {
@@ -80,15 +80,29 @@ test('las URL firmadas de Storage se reutilizan con una caché LRU limitada y ca
   assert.match(storage, /const cached = cachedPrivateUrl\(cacheKey\)/);
 });
 
+test('la caché del navegador vence antes que las URLs firmadas y solicita una firma nueva al reentrar', async () => {
+  const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
+  const storage = await read('../supabase/functions/_shared/storage.ts');
+  assert.match(storage, /PRIVATE_SIGNED_URL_MAX_SECONDS = 60 \* 60/);
+  assert.match(events, /expiresAt: Date\.now\(\) \+ 50 \* 60 \* 1000/);
+  assert.doesNotMatch(events, /22 \* 60 \* 60 \* 1000|suspendedSrc/);
+  assert.match(events, /if \(!entry \|\| entry\.expiresAt <= Date\.now\(\)\)/);
+});
+
 test('avatar y cuerpo de carta solicitan variantes proporcionadas al tamaño de visualización', async () => {
   const storage = await read('../supabase/functions/_shared/storage.ts');
   const api = await read('../supabase/functions/letters-api/index.ts');
   assert.match(storage, /createPrivateAvatarUrl[\s\S]*width: 256, height: 256, resize: 'cover', quality: 78/);
   assert.match(storage, /width: 1200, height: 1200, resize: 'contain', quality: 76/);
-  assert.match(api, /createPrivateAvatarUrl\(avatarPath, 86400\)/);
-  assert.match(api, /createPrivateAvatarUrl\(path, 86400\)/);
-  assert.match(api, /createPrivateDisplayUrl\(path, 86400\)/);
+  assert.match(api, /createPrivateAvatarUrlWithExpiry\(avatarPath, 3600\)/);
+  assert.match(api, /createPrivateAvatarUrlWithExpiry/);
+  assert.match(api, /createPrivateAvatarUrlWithExpiry\(path, 3600\)/);
+  assert.match(api, /avatarUrlExpiresAt: avatarGrant\.expiresAt/);
+  assert.match(api, /createPrivateDisplayUrl\(path, 3600\)/);
   assert.match(storage, /return createPrivateReadUrl\(path, expiresIn\)/);
+  assert.match(storage, /reuseUntil/);
+  assert.match(storage, /expiresAt: new Date\(expiresAt\)\.toISOString\(\)/);
+  assert.match(api, /avatarUrlExpiresAt/);
 });
 
 test('el sello no dibuja panel cuadrado durante la carga', async () => {

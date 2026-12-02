@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const required = [
   'index.html', '404.html', '.nojekyll', 'manifest.webmanifest', 'service-worker.js',
-  'assets/css/app.css', 'assets/css/app-components.css', 'assets/css/app-auth.css', 'assets/css/editor.css', 'assets/css/dialogs.css', 'assets/css/security-panels.css', 'assets/css/correspondence.css', 'assets/css/accessibility.css', 'assets/css/recovery.css', 'assets/css/theme-transition.css', 'assets/css/theme-light-polish.css', 'assets/icons/mark.svg',
+  'assets/css/app.css', 'assets/css/app-components.css', 'assets/css/app-auth.css', 'assets/css/editor.css', 'assets/css/dialogs.css', 'assets/css/security-panels.css', 'assets/css/correspondence.css', 'assets/css/accessibility.css', 'assets/css/recovery.css', 'assets/css/theme-transition.css', 'assets/css/theme-light-polish.css', 'assets/icons/mark.svg', 'assets/branding/readme-interface-demo.png',
   'assets/js/app.js', 'assets/js/config/app-config.js',
   'assets/js/models/app-state.js', 'assets/js/views/app-view.js', 'assets/js/views/auth-view.js', 'assets/js/views/correspondence-view.js', 'assets/js/views/settings-view.js',
   'assets/js/controllers/app-controller.js', 'assets/js/controllers/app-submit-handler.js', 'assets/js/controllers/app-click-handler.js', 'assets/js/controllers/app-initialization-controller.js', 'assets/js/controllers/app-event-coordinator-controller.js', 'assets/js/controllers/session-lifecycle-controller.js',
@@ -268,15 +268,15 @@ if (/<div\s+id="app"[^>]*aria-live=/i.test(accessibilityHtml)
   || !/toast\.setAttribute\('role', 'group'\)/.test(accessibilityDom)) {
   failures.push('Las regiones vivas deben ser pequeñas y estables, no envolver el árbol completo de la aplicación.');
 }
-if (/skip-link|Saltar al contenido principal/i.test(accessibilityView)
+if (!/<a class="skip-link" href="#main-content">Saltar al contenido principal<\/a>/.test(accessibilityView)
+  || !/\.skip-link:focus-visible/.test(accessibilityCss)
   || !/id="main-content" tabindex="-1"/.test(accessibilityView)
   || !/id="page-heading" tabindex="-1"/.test(accessibilityView)
   || !/aria-current="page"/.test(accessibilityView)
   || !/toggleAttribute\('inert', hideSidebar\)/.test(accessibilityController)
   || !/toggleAttribute\('inert', hideMain\)/.test(accessibilityController)
-  || !/closeButton\?\.focus/.test(accessibilityController)
-  || /skip-link|Saltar al contenido principal/i.test(accessibilityController + accessibilityCss)) {
-  failures.push('La vista debe omitir el enlace de salto y conservar el foco de página y la gestión accesible del menú móvil.');
+  || !/closeButton\?\.focus/.test(accessibilityController)) {
+  failures.push('La vista debe ofrecer un enlace de salto enfocable y conservar el foco de página y la gestión accesible del menú móvil.');
 }
 if (!/@media \(pointer: coarse\)[\s\S]*?min-height: 44px/.test(accessibilityCss)
   || !/@media \(prefers-reduced-motion: reduce\)/.test(accessibilityCss)) {
@@ -313,9 +313,14 @@ if (/License-MIT|license MIT/i.test(readme) || !/All rights reserved/i.test(lice
 }
 const baseline = await readFile(join(root, 'docs/REMOTE_BASELINE.md'), 'utf8');
 const zipScript = await readFile(join(root, 'scripts/package-zip.mjs'), 'utf8');
-if (!/auth-api[^\n]{0,100}v11|auth-api[^\n]{0,100}versión 11/i.test(readme)
-  || /auth-api[^\n]{0,100}v10|auth-api[^\n]{0,100}versión 10/i.test(readme)
+if (!/assets\/branding\/readme-interface-demo\.png/.test(readme) || !/alt=\"Captura de la pantalla de inicio[\s\S]*datos ni credenciales reales/.test(readme)) {
+  failures.push('El README debe incluir la captura real de interfaz con texto alternativo y datos ficticios.');
+}
+if (!/Estado remoto:[\s\S]*docs\/REMOTE_BASELINE\.md/.test(readme)
+  || !/funciones principales de autenticación y correspondencia están activas en producción/.test(readme)
+  || /auth-api[^\n]{0,100}v10|auth-api[^\n]{0,100}v11|letters-api[^\n]{0,100}v18/i.test(readme)
   || !/`auth-api` \| ACTIVE \| 11/.test(baseline)
+  || !/`letters-api` \| ACTIVE, v18/.test(baseline)
   || !/npm run package:zip/.test(readme)
   || !/'.git'/.test(zipScript) || !/'node_modules'/.test(zipScript) || !/'_site'/.test(zipScript)
   || !/name === '.env'/.test(zipScript)) {
@@ -335,8 +340,16 @@ if (!/private_media_cleanup_jobs/.test(cleanupMigration) || !/before update of b
   || !/not exists \([\s\S]*public\.letter_versions/.test(cleanupMigration)) {
   failures.push('La cola de limpieza privada debe capturar cartas/versiones y comprobar referencias antes del borrado.');
 }
-if (edgeRpcContract.functions?.length !== 38 || !edgeRpcContract.functions.some(item => item.name === 'claim_private_media_cleanup_jobs')
-  || !edgeRpcContract.functions.some(item => item.name === 'finish_private_media_cleanup_job')) {
+const orphanCleanupMigration = await readFile(join(root, 'supabase/migrations/20261201171000_schedule_safe_private_media_orphan_cleanup.sql'), 'utf8');
+if (!/after update of body on public\.letters/i.test(orphanCleanupMigration)
+  || !/after delete on public\.letter_versions/i.test(orphanCleanupMigration)
+  || !/user_profiles p[\s\S]*?p\.avatar_path = o\.name/.test(orphanCleanupMigration)
+  || !/interval '30 days'/.test(orphanCleanupMigration)) {
+  failures.push('La limpieza de medios debe esperar 30 días y comprobar referencias actuales tras las mutaciones.');
+}
+if (edgeRpcContract.functions?.length !== 39 || !edgeRpcContract.functions.some(item => item.name === 'claim_private_media_cleanup_jobs')
+  || !edgeRpcContract.functions.some(item => item.name === 'finish_private_media_cleanup_job')
+  || !edgeRpcContract.functions.some(item => item.name === 'enqueue_stale_private_media_cleanup_jobs')) {
   failures.push('El manifiesto RPC debe cubrir todas las operaciones usadas por las Edge Functions, incluida la limpieza de Storage.');
 }
 if (!/storage-manifest\.json/.test(backupScript) || !/storage-objects\.mjs" backup/.test(backupScript)
@@ -346,7 +359,8 @@ if (!/storage-manifest\.json/.test(backupScript) || !/storage-objects\.mjs" back
 }
 if (!/workflow_dispatch/.test(releaseWorkflow) || !/confirm_production_release/.test(releaseWorkflow)
   || !/supabase:reconcile:readonly/.test(releaseWorkflow) || !/functions deploy auth-api/.test(releaseWorkflow)
-  || !/functions deploy letters-api/.test(releaseWorkflow) || /db push|migration repair/i.test(releaseWorkflow)) {
+  || !/functions deploy letters-api/.test(releaseWorkflow) || !/functions deploy media-cleanup-worker/.test(releaseWorkflow)
+  || !/NR_MEDIA_CLEANUP_TOKEN/.test(releaseWorkflow) || /db push|migration repair/i.test(releaseWorkflow)) {
   failures.push('La publicación de Edge Functions debe ser manual, condicionada a reconciliación RPC y sin db push/repair.');
 }
 

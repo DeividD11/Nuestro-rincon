@@ -1,6 +1,4 @@
-/* El anillo de foco mantiene al menos 3:1 frente a las superficies del tema. */
-:root { --focus-ring: #a36856; }
-html[data-theme="dark"] { --focus-ring: #d5a18f; }
+/* Los tokens de foco y placeholder se definen una sola vez en app.css. */
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, [contenteditable="true"]:focus-visible {
   outline: 3px solid var(--focus-ring);
@@ -15,7 +13,62 @@ html[data-theme="dark"] .btn-primary:hover {
   background: linear-gradient(135deg, #794b40, #603b32);
 }
 
+
+/* Foco sólido para controles cuyos estilos de componente antes lo anulaban. */
+.editor-input:focus-visible,
+.tool-btn:focus-visible,
+.image-tool-btn:focus-visible,
+.field input:focus-visible,
+.field textarea:focus-visible,
+.field select:focus-visible,
+.search-row input:focus-visible,
+.setting-card .field input:focus-visible,
+.setting-card .field select:focus-visible,
+.letter-card-main:focus-visible,
+.btn-ghost:focus-visible,
+.app-shell .btn:focus-visible,
+.app-shell .btn-ghost:focus-visible,
+.toggle-input:focus-visible + .toggle-track,
+.notification-open:focus-visible,
+.toast-close:focus-visible,
+.nr-dialog button:focus-visible,
+.password-visibility-toggle:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.editor-writing-surface:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+.editor-writing-surface:focus-within .letter-editor:focus-visible { outline: none; }
+.profile-avatar-controls:focus-within label[for="profile-avatar-input"] {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--surface, var(--paper-2));
+}
+
 /* Accesibilidad: foco, regiones de anuncios, contraste y navegación móvil. */
+.skip-link {
+  position: fixed;
+  z-index: var(--z-skip-link);
+  top: max(12px, env(safe-area-inset-top));
+  left: 12px;
+  transform: translateY(calc(-100% - 18px));
+  padding: 11px 16px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 12px;
+  background: var(--surface, var(--paper-2));
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  font-weight: 750;
+  text-decoration: none;
+  transition: transform .16s ease;
+}
+.skip-link:focus,
+.skip-link:focus-visible { transform: translateY(0); outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 .sr-only {
   position: absolute !important;
   width: 1px !important;
@@ -44,21 +97,20 @@ html[data-theme="dark"] .btn-primary:hover {
   box-shadow: none;
 }
 .mobile-nav-close { display: none; flex: 0 0 42px; }
-.mobile-nav-close:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 3px; }
+.mobile-nav-close:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 
-/* Los tonos secundarios de texto cumplen contraste AA en superficies claras. */
-:root { --muted: #6b5a52; }
-.nav-link { color: #6f6059; }
-.nav-label { color: #71625b; }
+/* El tono secundario de navegación usa --muted; la fecha conserva contraste propio. */
+.nav-link { color: var(--muted); }
+.nav-label { color: var(--muted); }
 .letter-meta time { color: #74655e; }
 html[data-theme="dark"] .letter-meta time { color: #c7b6aa; }
 .field input::placeholder,
 .field textarea::placeholder,
 .search-row input::placeholder,
-.editor-input::placeholder { color: #74655e; opacity: 1; }
+.editor-input::placeholder { color: var(--placeholder); opacity: 1; }
 html[data-theme="dark"] input::placeholder,
 html[data-theme="dark"] textarea::placeholder,
-html[data-theme="dark"] .letter-editor:empty:before { color: #b7aaa1; opacity: 1; }
+html[data-theme="dark"] .letter-editor:empty:before { color: var(--placeholder); opacity: 1; }
 
 @media (max-width: 1024px) {
   .mobile-nav-close { display: grid; place-items: center; }
@@ -113,3 +165,5 @@ html[data-theme="dark"] .nr-dialog-detail {
   color: #ffffff;
 }
 
+
+@media (prefers-reduced-motion: reduce) { .skip-link { transition: none; } }

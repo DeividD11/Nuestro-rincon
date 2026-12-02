@@ -32,9 +32,9 @@ En `letters-api` la librería `web-push@4.0.0` envía el mensaje cifrado por Web
 - No habilitar hasta que la migración, `letters-api` y secretos VAPID estén sincronizados en un entorno aislado.
 - La configuración VAPID ausente mantiene Push deshabilitado y no rompe las notificaciones dentro de la web.
 
-## Realtime dentro de la página
+## Notificaciones dentro de la página: candidato local
 
-La notificación dentro de una pestaña usa Broadcast Realtime para avisar cambios con baja latencia. El canal público es una capacidad HMAC diferente por sesión y transporta únicamente una señal genérica de invalidación; la lectura de notificaciones permanece protegida por la sesión opaca y `letters-api`. No es un canal privado basado en RLS. `AdaptivePoller` se mantiene como respaldo a 30 s activo y 2 min en reposo, pero omite las lecturas cuando Realtime está conectado. Para entornos que exijan confidencialidad incluso del metadato temporal, consulta [`REALTIME_AUTH_BRIDGE.md`](REALTIME_AUTH_BRIDGE.md) y utiliza un puente OIDC/JWKS para canales privados.
+El frontend incluido en el ZIP contiene `AdaptivePoller`, un sondeo autenticado que refresca con mayor frecuencia cuando la pestaña está activa y se pausa cuando está oculta o no hay conexión. **Ese transporte todavía no está desplegado en producción**: la función remota `letters-api` mantiene Broadcast público hasta el release coordinado del frontend y backend. El detalle y las condiciones de migración están en [`REALTIME_AUTH_BRIDGE.md`](REALTIME_AUTH_BRIDGE.md). Una eventual migración posterior a Realtime privado requiere un puente JWT/JWKS; el usuario de la aplicación emplea sesiones opacas propias y no Supabase Auth.
 
 ## Criterios pendientes antes de activar
 

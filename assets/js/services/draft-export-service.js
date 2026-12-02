@@ -1,7 +1,8 @@
 import { getLocalDraftsForUserStrict } from './local-drafts.js';
-import { sanitizeRichHtml, escapeHtml, beginActionToast } from '../utils/dom.js';
-import { APP_CONFIG } from '../config/app-config.js';
+import { sanitizeRichHtml, escapeHtml, beginActionToast, getPrivateMediaReadUrl } from '../utils/dom.js';
 import { draftContentFingerprint } from '../utils/draft-identity.js';
+import { resolveTimeZone } from '../utils/format.js';
+import { startBlobDownload } from '../utils/blob-download.js';
 
 const MAX_DRAFT_PAGES = 200;
 const PAGE_SIZE = 100;
@@ -96,12 +97,19 @@ function safeFilenameDate(date = new Date()) {
   return date.toISOString().slice(0, 10);
 }
 
-function formatDate(value) {
+function formatDate(value, timeZone = 'America/Bogota') {
   const date = new Date(value || 0);
   if (!Number.isFinite(date.getTime())) return 'Fecha no disponible';
   return new Intl.DateTimeFormat('es-CO', {
-    dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Bogota'
+    dateStyle: 'long', timeStyle: 'short', timeZone: resolveTimeZone(timeZone)
   }).format(date);
+}
+
+function dateTimeMarkup(value, timeZone) {
+  const label = escapeHtml(formatDate(value, timeZone));
+  const parsed = value ? new Date(value) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return `<span>${label}</span>`;
+  return `<time datetime="${escapeHtml(parsed.toISOString())}">${label}</time>`;
 }
 
 function imagePathIsValid(path) {
@@ -147,13 +155,10 @@ async function embedDraftImages(controller, draft, body, imageBudget) {
       continue;
     }
     try {
-      const url = new URL(source);
-      const expectedOrigin = new URL(APP_CONFIG.supabaseUrl).origin;
-      if (url.origin !== expectedOrigin || !url.pathname.startsWith('/storage/v1/object/sign/private-media/')) {
-        throw new Error('IMAGE_URL_NOT_ALLOWED');
-      }
+      const safeSource = getPrivateMediaReadUrl(source);
+      if (!safeSource) throw new Error('IMAGE_URL_NOT_ALLOWED');
       if (imageBudget.total >= MAX_TOTAL_IMAGE_BYTES) throw new Error('IMAGE_EXPORT_BUDGET_EXCEEDED');
-      const response = await fetch(url.href, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
+      const response = await fetch(safeSource, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
       if (!response.ok) throw new Error('IMAGE_DOWNLOAD_FAILED');
       const mimeType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('IMAGE_MIME_NOT_ALLOWED');
@@ -164,7 +169,7 @@ async function embedDraftImages(controller, draft, body, imageBudget) {
       img.setAttribute('src', `data:${mimeType};base64,${arrayBufferToBase64(buffer)}`);
       img.removeAttribute('loading');
       img.removeAttribute('decoding');
-      img.setAttribute('alt', img.getAttribute('alt') || 'Imagen adjunta');
+      // La alternativa validada por sanitizeRichHtml se conserva también en la exportación.
     } catch {
       // La exportación de texto debe continuar aunque un objeto privado ya no
       // esté disponible o el navegador bloquee su descarga por CORS.
@@ -210,19 +215,21 @@ async function hydrateRemoteDraft(controller, item) {
   }
 }
 
-export function buildDraftArchiveHtml(drafts, generatedAt = new Date()) {
+export function buildDraftArchiveHtml(drafts, generatedAt = new Date(), options = {}) {
+  const timeZone = options.timeZone || 'America/Bogota';
   const entries = drafts.map((draft, index) => {
     const title = escapeHtml(draft.title || (draft.parentLetterId ? 'Respuesta sin título' : 'Carta sin título'));
-    const date = escapeHtml(formatDate(draft.updated_at || draft.savedAt || draft.created_at));
+    const date = dateTimeMarkup(draft.updated_at || draft.savedAt || draft.created_at, timeZone);
     const body = draft.exportBody != null ? String(draft.exportBody) : sanitizeRichHtml(draft.body ?? '');
     const kind = draft.parentLetterId || draft.reply_to_letter_id ? 'Respuesta en borrador' : 'Carta en borrador';
     const availability = draft.localOnly ? '<span class="local">Copia guardada en este dispositivo</span>' : '';
-    return `<article class="draft"><div class="draft-index">Borrador ${index + 1} de ${drafts.length}</div><h2>${title}</h2><div class="meta"><span>${kind}</span><time>${date}</time>${availability}</div><div class="body">${body || '<p>Este borrador todavía no tiene contenido.</p>'}</div></article>`;
+    return `<article class="draft"><div class="draft-index">Borrador ${index + 1} de ${drafts.length}</div><h2>${title}</h2><div class="meta"><span>${kind}</span>${date}${availability}</div><div class="body">${body || '<p>Este borrador todavía no tiene contenido.</p>'}</div></article>`;
   }).join('');
-  const generated = escapeHtml(formatDate(generatedAt.toISOString()));
+  const generatedLabel = escapeHtml(formatDate(generatedAt.toISOString(), timeZone));
+  const generated = `<time datetime="${escapeHtml(generatedAt.toISOString())}">${generatedLabel}</time>`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Nuestro Rincón · Borradores</title><style>
     *{box-sizing:border-box}body{margin:0;padding:34px 18px;background:#f3eee8;color:#3d332e;font:16px/1.8 Georgia,'Times New Roman',serif}.cover{max-width:820px;margin:0 auto 24px;padding:28px 32px;background:#fffdf9;border:1px solid #e8ddd2;border-radius:14px}.cover h1{margin:0 0 8px;font-size:30px;font-weight:500}.cover p{margin:0;color:#786b62;font:12px/1.6 Arial,sans-serif}.draft{max-width:820px;margin:0 auto 24px;padding:42px 48px;background:#fffdf9;border:1px solid #e8ddd2;border-radius:14px;break-inside:avoid-page;page-break-inside:avoid}.draft-index,.meta{color:#81736a;font:11px/1.6 Arial,sans-serif}.draft-index{text-transform:uppercase;letter-spacing:.12em}.draft h2{margin:9px 0 14px;font-size:27px;line-height:1.25;font-weight:500;overflow-wrap:anywhere}.meta{display:flex;gap:8px 16px;flex-wrap:wrap;padding-bottom:15px;border-bottom:1px solid #e9dfd6}.local{color:#7d5948}.body{margin-top:22px;overflow-wrap:anywhere}.body p{margin:.5em 0}.body blockquote{margin:18px 0;padding-left:16px;border-left:2px solid #c69f8c;color:#765d52}.body img{display:block;width:auto;height:auto;max-width:100%;max-height:420px;object-fit:contain;margin:18px auto;border-radius:8px}.body ul,.body ol{padding-left:26px}@media(max-width:560px){body{padding:12px 8px}.cover,.draft{padding:25px 20px;border-radius:10px}.draft h2{font-size:23px}}@media print{@page{size:A4;margin:17mm}body{padding:0;background:#fff}.cover,.draft{max-width:none;margin:0 0 12mm;padding:0;border:0;border-radius:0;box-shadow:none}.draft{break-before:page;page-break-before:always;break-inside:auto;page-break-inside:auto}.draft:first-of-type{break-before:auto;page-break-before:auto}.body img{max-height:115mm;max-width:100%}.meta{break-after:avoid-page;page-break-after:avoid}.body p,.body li{orphans:3;widows:3}}
-  </style></head><body><header class="cover"><h1>Nuestro Rincón · Borradores</h1><p>${drafts.length} borradores · Generado el ${generated}</p><p>Este archivo reúne las cartas y respuestas que todavía no han sido enviadas.</p></header>${entries}</body></html>`;
+  </style></head><body><header class="cover"><h1>Nuestro Rincón · Borradores</h1><p>${drafts.length} borradores · Generado el ${generated}</p><p>Este archivo reúne las cartas y respuestas que todavía no han sido enviadas.</p></header><main>${entries}</main></body></html>`;
 }
 
 export async function collectAllDraftsForExport(controller, onProgress = () => {}) {
@@ -266,19 +273,12 @@ export async function downloadAllDrafts(controller) {
       feedback?.info?.('No tienes borradores para descargar.');
       return { status: 'empty', count: 0 };
     }
-    const html = buildDraftArchiveHtml(drafts);
+    const html = buildDraftArchiveHtml(drafts, new Date(), { timeZone: controller.state?.settings?.time_zone });
     const blob = new Blob([`\ufeff${html}`], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `nuestro-rincon-borradores-${safeFilenameDate()}.html`;
-    anchor.hidden = true;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
+    const filename = `nuestro-rincon-borradores-${safeFilenameDate()}.html`;
+    startBlobDownload(blob, filename, { revokeDelayMs: 15_000 });
     feedback?.success?.(`Se descargó un archivo con ${drafts.length} borradores. Puedes abrirlo o imprimirlo como PDF.`);
-    return { status: 'downloaded', count: drafts.length, filename: anchor.download };
+    return { status: 'downloaded', count: drafts.length, filename };
   } catch (error) {
     feedback?.error?.(error.message || 'No se pudieron descargar todos los borradores.');
     error.actionFeedbackShown = true;

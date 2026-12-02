@@ -37,7 +37,7 @@ test('el contenedor principal no es una región viva y existen dos anunciadores 
   assert.doesNotMatch(dom, /toast\.setAttribute\('aria-live'/);
 });
 
-test('la vista elimina el enlace de salto y conserva navegación nombrada, ruta activa y encabezado enfocable', () => {
+test('la vista ofrece un enlace de salto y conserva navegación nombrada, ruta activa y encabezado enfocable', () => {
   const root = { innerHTML: '' };
   const view = new AppView(root);
   view.renderShell({
@@ -45,7 +45,7 @@ test('la vista elimina el enlace de salto y conserva navegación nombrada, ruta 
     user: { displayName: 'Persona' }, dashboard: { unread: 0, recent: [] },
     notifications: [], selectedLetter: null, settings: {}
   });
-  assert.doesNotMatch(root.innerHTML, /skip-link|Saltar al contenido principal/i);
+  assert.match(root.innerHTML, /<a class="skip-link" href="#main-content">Saltar al contenido principal<\/a>/);
   assert.match(root.innerHTML, /<nav id="primary-navigation"[^>]*aria-label="Principal"/);
   assert.match(root.innerHTML, /data-route="inbox"[^>]*aria-current="page"/);
   assert.match(root.innerHTML, /<main[^>]*id="main-content"[^>]*tabindex="-1"/);
@@ -145,21 +145,23 @@ test('el texto de metadatos y estado de entrega conserva contraste AA sobre el p
 
 test('la hoja de estilos contempla foco visible, áreas táctiles y movimiento reducido', async () => {
   const css = await readCssBundle();
-  assert.doesNotMatch(css, /skip-link|Saltar al contenido principal/i);
+  assert.match(css, /\.skip-link:focus-visible/);
   assert.match(css, /#page-heading:focus[\s\S]*?outline: 0 !important;[\s\S]*?box-shadow: none !important;/);
   assert.match(css, /@media \(pointer: coarse\)[\s\S]*?min-width: 44px[\s\S]*?min-height: 44px/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /:root \{ --muted: #6b5a52; \}/);
 });
 
-test('el README coincide con el baseline v11 y la distribución ZIP omite artefactos privados', async () => {
+test('el README coincide con el último baseline remoto y la distribución ZIP omite artefactos privados', async () => {
   const readme = await read('../README.md');
   const baseline = await read('../docs/REMOTE_BASELINE.md');
   const packageJson = JSON.parse(await read('../package.json'));
   const packager = await read('../scripts/package-zip.mjs');
-  assert.match(readme, /auth-api[^\n]{0,100}v11|auth-api[^\n]{0,100}versión 11/i);
-  assert.doesNotMatch(readme, /auth-api[^\n]{0,100}v10|auth-api[^\n]{0,100}versión 10/i);
+  assert.match(readme, /funciones principales de autenticación y correspondencia están activas en producción/);
+  assert.match(readme, /REMOTE_BASELINE\.md/);
   assert.match(baseline, /`auth-api` \| ACTIVE \| 11/);
+  assert.match(baseline, /`letters-api` \| ACTIVE, v18/);
+  assert.doesNotMatch(readme, /auth-api[^\n]{0,100}v10|auth-api[^\n]{0,100}v11|letters-api[^\n]{0,100}v18/i);
   assert.equal(packageJson.scripts['package:zip'], 'node scripts/package-zip.mjs');
   for (const excluded of ["'.git'", "'node_modules'", "'_site'", "'dist'", "'.env'"]) assert.ok(packager.includes(excluded), `Falta excluir ${excluded}`);
   assert.match(packager, /\.env\.example/);
@@ -176,13 +178,14 @@ test('Web Push está preparado pero no se activa antes de configurar y desplegar
   assert.match(roadmap, /No se debe añadir el título, remitente, cuerpo, HTML/);
   assert.match(roadmap, /VAPID_PRIVATE_KEY/);
   assert.match(roadmap, /user_id.*session_id/);
-  assert.match(readme, /Web Push tiene service worker[\s\S]*no se activa hasta aplicar la migración nueva/);
+  assert.match(readme, /Web Push tiene service worker[\s\S]*no se activa hasta desplegar funciones compatibles y configurar VAPID/);
   assert.match(lettersApi, /action === 'draft:send' \|\| action === 'reply'/);
   assert.match(lettersApi, /EdgeRuntime\?\.waitUntil|waitUntil: \(promise: Promise<unknown>\) => void/);
   assert.match(lettersApi, /Tienes una nueva carta/);
   assert.match(authApi, /recover-with-code[\s\S]{0,1800}push_subscriptions/);
-  assert.match(realtime, /El canal Broadcast es público en el sentido del transporte Realtime/);
-  assert.match(realtime, /No debe describirse como un canal privado con RLS/);
+  assert.match(realtime, /candidato incluido en el ZIP, no el transporte activo en producción/);
+  assert.match(realtime, /Broadcast público/);
+  assert.match(realtime, /solo serán efectivas en producción después del release coordinado/);
 });
 
 
@@ -235,10 +238,12 @@ test('el pie del editor pertenece a editor-shell y sus reglas viven en un módul
   const view = await readAppViewSource();
   const css = await read('../assets/css/editor.css');
   const index = await read('../index.html');
-  const start = view.indexOf('<section class="editor-shell">');
+  const start = view.indexOf('<section class="editor-shell"');
   const end = view.indexOf('</section>`;', start);
   const editorMarkup = view.slice(start, end);
   assert.ok(start >= 0 && end > start);
+  assert.match(editorMarkup, /aria-labelledby="editor-section-heading"/);
+  assert.match(editorMarkup, /<h3 id="editor-section-heading"/);
   assert.match(editorMarkup, /<div class="editor-footer">[\s\S]*<\/div>$/);
   assert.match(css, /@media \(max-width: 1200px\)/);
   assert.match(css, /@media \(max-width: 720px\)/);

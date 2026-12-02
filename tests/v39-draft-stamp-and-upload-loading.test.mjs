@@ -28,16 +28,19 @@ test('los borradores muestran miniatura pendiente aunque la API todavía no entr
 
 test('las miniaturas pendientes se firman mediante el endpoint autenticado y se validan por origen', async () => {
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
+  const urlPolicy = await read('../assets/js/utils/dom.js');
   const repository = await read('../assets/js/repositories/letter-repository.js');
   const api = await read('../supabase/functions/letters-api/index.ts');
-  assert.match(events, /this\.repository\.signLetterThumbnails\(requests\.map/);
+  assert.match(events, /this\.repository\.signLetterThumbnails\([\s\S]*?requests\.map/);
   assert.match(events, /this\.letterStampPreviewQueue\.splice\(0, 12\)/);
-  assert.match(repository, /signLetterThumbnails\(items\) \{ return this\.api\.letters\('media:sign-letter-thumbnails'/);
-  assert.match(events, /url\.origin !== expectedOrigin/);
-  assert.match(events, /url\.pathname\.startsWith\('\/storage\/v1\/render\/image\/sign\/private-media\/'\)/);
+  assert.match(repository, /signLetterThumbnails\(items, options = \{\}\) \{ return this\.api\.letters\('media:sign-letter-thumbnails'/);
+  assert.match(events, /getPrivateMediaReadUrl/);
+  assert.match(events, /isPrivateMediaTransformUrl/);
+  assert.match(urlPolicy, /url\.origin !== expectedOrigin/);
+  assert.match(urlPolicy, /storage\/v1\/render\/image\/sign\/private-media/);
   assert.match(events, /rootMargin: '120px 0px'/);
-  assert.match(events, /this\.repository\.signLetterThumbnail\(payload\)/);
-  assert.match(repository, /signLetterThumbnail\(data\) \{ return this\.api\.letters\('media:sign-letter-thumbnail', data\); \}/);
+  assert.match(events, /this\.repository\.signLetterThumbnail\(payload, options\)/);
+  assert.match(repository, /signLetterThumbnail\(data, options = \{\}\) \{ return this\.api\.letters\('media:sign-letter-thumbnail', data, options\); \}/);
   assert.match(api, /case 'media:sign-letter-thumbnails':/);
 });
 

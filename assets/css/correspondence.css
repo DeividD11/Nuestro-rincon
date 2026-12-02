@@ -2,7 +2,7 @@
 .conversation-list{display:grid;gap:14px;margin-top:14px}
 .conversation-item{position:relative;min-width:0;padding:17px 18px 14px;border:1px solid var(--line);border-left:3px solid color-mix(in srgb,var(--accent-2) 72%,var(--line));border-radius:15px;background:var(--paper-2);box-shadow:0 5px 18px rgba(63,44,35,.045);transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}
 .conversation-item:hover{border-color:color-mix(in srgb,var(--accent-2) 48%,var(--line));box-shadow:0 9px 24px rgba(63,44,35,.075);transform:translateY(-1px)}
-.conversation-item .conversation-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:9px;border-bottom:1px solid var(--line);color:var(--muted);font-size:10px;letter-spacing:.015em}
+.conversation-item .conversation-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:9px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;letter-spacing:.015em}
 .conversation-item .conversation-head span{font-weight:700;color:var(--text-soft,var(--muted));overflow-wrap:anywhere}
 .conversation-item .conversation-head time{white-space:nowrap;font-variant-numeric:tabular-nums}
 .conversation-item h3{font:500 19px/1.3 var(--serif);color:var(--ink);margin:13px 0 8px;overflow-wrap:anywhere}
@@ -10,9 +10,9 @@
 .conversation-item .letter-actions{justify-content:flex-end;margin:13px 0 0;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--line) 78%,transparent)}
 .conversation-item .btn-ghost,.btn-ghost{min-height:36px;padding:7px 13px;border:1px solid var(--line-strong,var(--line));border-radius:10px;background:var(--surface-tint,var(--paper));color:var(--accent);font-size:11px;font-weight:750;transition:background .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease,transform .16s ease}
 .conversation-item .btn-ghost:hover,.btn-ghost:hover{background:color-mix(in srgb,var(--rose) 38%,var(--surface,var(--paper-2)));border-color:color-mix(in srgb,var(--accent-2) 42%,var(--line));color:var(--accent);box-shadow:0 3px 10px rgba(80,55,42,.07)}
-.btn-ghost:focus-visible{outline:3px solid color-mix(in srgb,var(--accent-2) 38%,transparent);outline-offset:2px}
+.btn-ghost:focus-visible{outline:3px solid var(--focus-ring,var(--accent-2));outline-offset:3px}
 .btn:disabled,.btn[aria-disabled="true"]{opacity:.58;cursor:not-allowed;pointer-events:none;box-shadow:none;transform:none}
-.purge-awaiting{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin:2px 0;padding:7px 10px;border:1px solid #d8e3d4;border-radius:10px;background:#f2f7ef;color:#55704f;font-size:10px;font-weight:700;line-height:1.5}
+.purge-awaiting{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin:2px 0;padding:7px 10px;border:1px solid #d8e3d4;border-radius:10px;background:#f2f7ef;color:#55704f;font-size:11px;font-weight:700;line-height:1.5}
 .purge-guidance{max-width:900px;margin:15px auto 0;padding:11px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface-soft,var(--paper));color:var(--muted);font-size:11px;line-height:1.65}
 .letter-card-actions .purge-awaiting{flex-basis:100%;margin:0 0 2px}
 html[data-theme="dark"] .conversation-item{background:var(--paper-2);border-color:var(--line);border-left-color:#9e7666;box-shadow:0 5px 18px rgba(0,0,0,.14)}
@@ -43,11 +43,11 @@ html[data-theme="dark"] .purge-guidance{background:#24211f;border-color:var(--li
   --nr-card-title-size: 15px;
   --nr-body-size: 13px;
   --nr-meta-size: 11px;
-  --nr-section-gap: 24px;
+  --nr-section-gap: var(--space-5);
   --nr-card-padding: 20px;
   --nr-control-height: 43px;
   --nr-button-height: 41px;
-  --nr-button-radius: 12px;
+  --nr-button-radius: var(--radius-control);
   --nr-card-radius: 17px;
   --nr-motion: 160ms cubic-bezier(.2,.7,.25,1);
 }
@@ -122,7 +122,7 @@ html[data-theme="dark"] .purge-guidance{background:#24211f;border-color:var(--li
 }
 .app-shell .btn-ghost:hover { background:color-mix(in srgb,var(--rose) 35%,var(--surface,var(--paper-2))); }
 .app-shell .btn:focus-visible,
-.app-shell .btn-ghost:focus-visible { outline:3px solid color-mix(in srgb,var(--accent-2) 40%,transparent); outline-offset:2px; }
+.app-shell .btn-ghost:focus-visible { outline:3px solid var(--focus-ring,var(--accent-2)); outline-offset:3px; }
 .app-shell .field { gap:7px; margin-bottom:16px; }
 .app-shell .field label { font-size:12px; font-weight:700; }
 .app-shell .field input,
@@ -203,14 +203,14 @@ html[data-theme="dark"] .pagination-footer,html[data-theme="dark"] .thread-pagin
   overflow: visible;
 }
 .letter-paper-inner { position: relative; z-index: 1; width: 100%; min-width: 0; }
-.letter-paper-inner > .eyebrow { display: inline-block; margin-bottom: 7px; color: #8a6d5e; font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+.letter-paper-inner > .eyebrow { display: inline-block; margin-bottom: 7px; color: #8a6d5e; font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
 .letter-paper-inner > h2 { max-width: 25ch; margin: 4px 0 22px; color: #403630; font: 500 clamp(27px, 3vw, 36px)/1.28 Georgia, 'Times New Roman', serif; letter-spacing: -.018em; overflow-wrap: anywhere; }
 .letter-paper .letter-byline {
   align-items: center;
   gap: 8px 16px;
   margin: 0 0 30px;
   padding: 0 0 18px;
-  color: #6f625c;
+  color: var(--letter-paper-meta-dark);
   line-height: 1.55;
 }
 .letter-paper .letter-body {
@@ -236,7 +236,7 @@ html[data-theme="dark"] .pagination-footer,html[data-theme="dark"] .thread-pagin
   padding: 11px 16px;
   border-left: 3px solid #bd9585;
   border-radius: 0 9px 9px 0;
-  background: #f8f1e9;
+  background: var(--letter-paper-quote);
   color: #65534a;
 }
 .letter-paper .letter-body ul,
@@ -283,16 +283,6 @@ html[data-theme="dark"] .pagination-footer,html[data-theme="dark"] .thread-pagin
 .letter-image-frame.is-error .letter-image-placeholder { display: grid; }
 .letter-image-placeholder-icon { font-size: 25px; opacity: .78; }
 .letter-image-placeholder-label { letter-spacing: .01em; }
-.letter-image-frame.is-loading::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background: linear-gradient(105deg, transparent 25%, rgba(255,255,255,.58) 48%, transparent 72%);
-  transform: translateX(-100%);
-  animation: letter-image-shimmer 1.35s ease-in-out infinite;
-}
 .letter-body .letter-image-frame img {
   display: block;
   position: relative;
@@ -320,46 +310,15 @@ html[data-theme="dark"] .pagination-footer,html[data-theme="dark"] .thread-pagin
 }
 @keyframes letter-image-shimmer { to { transform: translateX(100%); } }
 
-/* Miniatura del sello: placeholder animado como avatar-preview-placeholder. */
-.letter-stamp.has-image.is-loading { background: linear-gradient(110deg, #f1e7df, #faf5ef, #eee2d8); }
+/* Los placeholders de carta y sello permanecen estáticos durante la carga y el scroll.
+   El shimmer del editor de imágenes y el spinner del avatar son indicadores distintos. */
 .letter-stamp.has-image .letter-stamp-fallback { overflow: hidden; }
-.letter-stamp.has-image.is-loading .letter-stamp-fallback {
-  z-index: 2;
-  background: linear-gradient(110deg, #f3e9e2 8%, #fbf7f3 36%, #eee1d8 62%, #f3e9e2 92%);
-  background-size: 220% 100%;
-}
-.letter-stamp.has-image.is-loading .letter-stamp-fallback::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(105deg, transparent 25%, rgba(255,255,255,.62) 48%, transparent 72%);
-  transform: translateX(-100%);
-  animation: avatar-preview-shimmer 1.25s ease-in-out infinite;
-}
-.letter-stamp-fallback-mark { position: relative; z-index: 0; font-size: 16px; opacity: .22; }
-.letter-stamp.has-image.is-loading .letter-stamp-fallback::after {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  width: 13px;
-  height: 13px;
-  border: 2px solid rgba(126, 91, 75, .22);
-  border-top-color: rgba(126, 91, 75, .78);
-  border-radius: 50%;
-  animation: letter-stamp-spin .8s linear infinite;
-}
+.letter-stamp-fallback-mark { position: relative; z-index: 0; font-size: 16px; opacity: .28; }
 .letter-stamp.has-image.is-loading img { opacity: 0; }
-.letter-stamp.has-image img { opacity: 1; transition: opacity .18s ease; }
-@keyframes letter-stamp-spin { to { transform: rotate(360deg); } }
-html[data-theme="dark"] .letter-stamp.has-image.is-loading { background: linear-gradient(110deg, #342925, #493831, #342925); }
-html[data-theme="dark"] .letter-stamp.has-image.is-loading .letter-stamp-fallback { background: linear-gradient(110deg, #362a25 8%, #4a3931 36%, #302621 62%, #362a25 92%); }
-html[data-theme="dark"] .letter-stamp.has-image.is-loading .letter-stamp-fallback::before { background: linear-gradient(105deg, transparent 25%, rgba(255,255,255,.16) 48%, transparent 72%); }
-html[data-theme="dark"] .letter-stamp.has-image.is-loading .letter-stamp-fallback::after { border-color: rgba(243,220,207,.22); border-top-color: rgba(243,220,207,.78); }
+.letter-stamp.has-image img { opacity: 1; }
 html[data-theme="dark"] .letter-paper .letter-body { color: #403630; }
-html[data-theme="dark"] .letter-paper .letter-byline { color: #6f625c; }
-html[data-theme="dark"] .letter-paper .letter-body blockquote { background: #f1e8de; color: #65534a; }
+html[data-theme="dark"] .letter-paper .letter-byline { color: var(--letter-paper-meta-dark); }
+html[data-theme="dark"] .letter-paper .letter-body blockquote { background: var(--letter-paper-quote); color: #65534a; }
 html[data-theme="dark"] .letter-body .letter-image-frame.is-loading,
 html[data-theme="dark"] .letter-body .letter-image-frame.is-error { border-color: #e3d7ca; }
 @media (max-width: 720px) {
@@ -370,16 +329,9 @@ html[data-theme="dark"] .letter-body .letter-image-frame.is-error { border-color
   .letter-body .letter-image-frame.is-loading,
   .letter-body .letter-image-frame.is-error { min-height: 145px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .letter-image-frame.is-loading::after, .letter-stamp.has-image.is-loading .letter-stamp-fallback::before { animation: none; transform: none; opacity: .24; }
-  .letter-stamp.has-image.is-loading .letter-stamp-fallback::after { animation: none; border-top-color: rgba(126,91,75,.42); }
-  .letter-stamp.has-image img { transition: none; }
-}
-
 /* En el editor, imágenes ya insertadas conservan su posición sin revelar el nombre del archivo. */
 .letter-editor img.letter-editor-image {
   display: block;
-  transition: opacity .16s ease;
   max-width: 100%;
   width: auto;
   height: auto;
@@ -430,15 +382,13 @@ html[data-theme="dark"] .letter-body .letter-image-frame.is-error { border-color
   border: 1px solid #e9ddd2;
   background: linear-gradient(110deg, #f5eee7 8%, #fbf8f3 35%, #f0e7de 62%, #f5eee7 92%);
   background-size: 220% 100%;
-  animation: letter-editor-image-shimmer 1.35s ease-in-out infinite;
   object-fit: contain;
   color: transparent;
   font-size: 0;
   line-height: 0;
 }
-.letter-editor img.letter-editor-image.is-error { animation: none; background: #f1e8de; color: transparent; font-size: 0; line-height: 0; }
-@keyframes letter-editor-image-shimmer { to { background-position: -220% 0; } }
-@media (prefers-reduced-motion: reduce) { .letter-editor img.letter-editor-image.is-loading, .letter-editor .letter-image-upload-placeholder { animation: none; background-position: center; } .letter-editor .letter-image-upload-placeholder::after { animation: none; transform: none; opacity: .24; } .letter-editor img.letter-editor-image { transition: none; } }
+.letter-editor img.letter-editor-image.is-error { background: #f1e8de; color: transparent; font-size: 0; line-height: 0; }
+@media (prefers-reduced-motion: reduce) { .letter-editor img.letter-editor-image.is-loading, .letter-editor .letter-image-upload-placeholder { background-position: center; } .letter-editor .letter-image-upload-placeholder::after { animation: none; transform: none; opacity: .24; } }
 
 
 /* La búsqueda reactiva actualiza solo este contenedor; conserva input, foco y scroll. */
@@ -501,24 +451,18 @@ html[data-theme="dark"] .letter-body .letter-image-frame.is-error { border-color
   border-top-color: rgba(126,91,75,.82);
   border-radius: 50%;
   pointer-events: none;
-  animation: letter-stamp-spin .8s linear infinite;
 }
 .user-mini .avatar.has-image.is-loading img { opacity: 0; }
-.letter-stamp.has-image.is-loading .letter-stamp-fallback {
-  background: transparent !important;
-  border-radius: inherit;
-}
-.letter-stamp.has-image.is-loading .letter-stamp-fallback::before {
-  border-radius: inherit;
-}
+.letter-stamp.has-image.is-loading .letter-stamp-fallback { border-radius: inherit; }
 .letter-stamp.has-image:not(.is-loading) .letter-stamp-fallback { display: none; }
 
 /* El texto de la carta mantiene un único tono y rasterizado de principio a fin. */
 .letter-paper {
   background-color: #fffdf8 !important;
+  background-color: var(--letter-paper, #fffdf8) !important;
   background-image: none !important;
 }
-html[data-theme="dark"] .letter-paper { background-color: #f4eee5 !important; }
+html[data-theme="dark"] .letter-paper { background-color: var(--letter-paper-dark) !important; }
 .letter-paper .letter-body {
   color: #352c27 !important;
   opacity: 1 !important;
@@ -536,7 +480,7 @@ html[data-theme="dark"] .letter-paper { background-color: #f4eee5 !important; }
 }
 .letter-paper .letter-body blockquote {
   color: inherit !important;
-  background: #f8f1e9;
+  background: var(--letter-paper-quote);
 }
 html[data-theme="dark"] .letter-paper .letter-body,
 html[data-theme="dark"] .letter-paper .letter-body blockquote {
@@ -559,39 +503,6 @@ html[data-theme="dark"] .letter-paper .letter-body blockquote {
   border-radius: 50%;
 }
 
-/* El estado de carga del sello usa solo el indicador redondo: sin panel cuadrado detrás. */
-.letter-stamp.has-image.is-loading,
-.letter-stamp.has-image.is-loading .letter-stamp-fallback {
-  background: transparent !important;
-}
-.letter-stamp.has-image.is-loading .letter-stamp-fallback::before {
-  background: none !important;
-  animation: none !important;
-  transform: none !important;
-}
-.letter-stamp.has-image.is-loading .letter-stamp-fallback-mark { display: none; }
-.letter-stamp.has-image.is-loading .letter-stamp-fallback::after {
-  left: 50%;
-  top: 50%;
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  transform: translate(-50%, -50%);
-  border-width: 2px;
-  border-color: rgba(126, 91, 75, .22);
-  border-top-color: rgba(126, 91, 75, .88);
-  border-radius: 50%;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-html[data-theme="dark"] .letter-stamp.has-image.is-loading,
-html[data-theme="dark"] .letter-stamp.has-image.is-loading .letter-stamp-fallback {
-  background: transparent !important;
-}
-html[data-theme="dark"] .letter-stamp.has-image.is-loading .letter-stamp-fallback::after {
-  border-color: rgba(243, 220, 207, .24);
-  border-top-color: rgba(243, 220, 207, .9);
-}
 
 /* Color y rasterizado uniformes para cualquier etiqueta de texto de la carta. */
 .letter-paper .letter-body,
@@ -615,33 +526,7 @@ html[data-theme="dark"] .letter-stamp.has-image.is-loading .letter-stamp-fallbac
   -webkit-text-fill-color: #352c27 !important;
 }
 .letter-paper .letter-body blockquote {
-  background: #f8f1e9 !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .letter-stamp.has-image.is-loading .letter-stamp-fallback::after { animation: none; }
-}
-
-/* v42 — el spinner del sello conserva su anclaje central durante toda la rotación.
-   No reutiliza letter-stamp-spin, cuya transformación solo contiene rotate(). */
-.letter-stamp.has-image.is-loading .letter-stamp-fallback::after {
-  left: 50%;
-  top: 50%;
-  margin: 0;
-  transform: translate(-50%, -50%) rotate(0deg);
-  transform-origin: center center;
-  animation: letter-stamp-centered-spin .8s linear infinite;
-  will-change: transform;
-}
-@keyframes letter-stamp-centered-spin {
-  from { transform: translate(-50%, -50%) rotate(0deg); }
-  to { transform: translate(-50%, -50%) rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .letter-stamp.has-image.is-loading .letter-stamp-fallback::after {
-    animation: none;
-    transform: translate(-50%, -50%);
-    will-change: auto;
-  }
+  background: var(--letter-paper-quote) !important;
 }
 
 /* v43 — no mostrar las iniciales detrás del spinner del avatar lateral. */
@@ -668,6 +553,10 @@ html[data-theme="dark"] .user-mini .avatar.has-image.is-loading::after {
 }
 
 
+@keyframes letter-stamp-centered-spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
 /* v44 — el avatar lateral reutiliza el mismo giro centrado del letter-stamp.
    El indicador se mantiene fijo en el centro incluso al restaurar un nodo cacheado. */
 .user-mini .avatar.has-image.is-loading::after {
@@ -692,7 +581,7 @@ html[data-theme="dark"] .user-mini .avatar.has-image.is-loading::after {
 
 /* Las vistas previas del hilo son breves y no sustituyen el contenido íntegro de la carta. */
 .conversation-item .conversation-preview-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;white-space:normal;overflow-wrap:anywhere;color:var(--text-soft,var(--muted));font-size:13px;line-height:1.65}
-.conversation-preview-media{display:inline-block;margin-top:6px;color:var(--muted);font:600 10px/1.4 var(--sans,Arial,sans-serif)}
+.conversation-preview-media{display:inline-block;margin-top:6px;color:var(--muted);font:600 11px/1.4 var(--sans,Arial,sans-serif)}
 html[data-theme="dark"] .conversation-item .letter-body,
 html[data-theme="dark"] .conversation-item .letter-body :where(p,div,span,li,strong,b,em,i){color:#f0eae5!important;background-color:transparent}
 html[data-theme="dark"] .conversation-item .conversation-preview-media{color:#c5b8b0!important}
@@ -702,7 +591,16 @@ html[data-theme="dark"] .conversation-list .letter-body p,
 html[data-theme="dark"] .conversation-list .letter-body :where(div,span,li,strong,b,em,i){color:#f0eae5!important;background-color:transparent!important}
 
 
+/* El pseudo-elemento del sello queda neutro antes de desactivarse en la regla estática. */
+.letter-stamp.has-image.is-loading .letter-stamp-fallback::before {
+  background: none !important;
+  animation: none !important;
+  transform: none !important;
+}
+
 /* v49: imágenes estáticas, sin shimmer, giro ni movimiento durante el scroll. */
+/* El contrato estático se limita a imágenes ya renderizadas y sellos; el shimmer del editor
+   y el spinner de avatar pertenecen a estados separados y respetan prefers-reduced-motion. */
 .letter-body .letter-image-frame,
 .letter-body .letter-image-frame img,
 .letter-stamp,
@@ -724,21 +622,13 @@ html[data-theme="dark"] .conversation-list .letter-body :where(div,span,li,stron
 }
 .letter-stamp.has-image.is-loading,
 .letter-stamp.has-image.is-loading .letter-stamp-fallback {
-  background: var(--surface-soft, #f2ece7) !important;
+  background: transparent !important;
   background-image: none !important;
 }
 .letter-stamp.has-image.is-loading .letter-stamp-fallback-mark {
   display: grid !important;
   opacity: .28 !important;
 }
-.letter-stamp.has-image img,
-.letter-body .letter-image-frame img {
-  animation: none !important;
-  transition: none !important;
-  transform: none !important;
-  filter: none !important;
-}
-
 .letter-editor img.letter-editor-image {
   animation: none !important;
   transform: none !important;

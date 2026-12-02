@@ -1,6 +1,19 @@
 const SUPPORTED = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_ORIGINAL_BYTES = 20 * 1024 * 1024;
 const MAX_DECODED_PIXELS = 40_000_000;
+const preparedImageDimensions = new WeakMap();
+
+function rememberDimensions(blob, width, height) {
+  if (blob && typeof blob === 'object') {
+    preparedImageDimensions.set(blob, { width, height });
+  }
+  return blob;
+}
+
+/** Devuelve las dimensiones reales del Blob producido por prepareImageFile. */
+export function getPreparedImageDimensions(blob) {
+  return blob && typeof blob === 'object' ? preparedImageDimensions.get(blob) || null : null;
+}
 
 function canvasBlob(canvas, type, quality) {
   return new Promise((resolve, reject) => {
@@ -84,19 +97,19 @@ export async function prepareImageFile(file, { maxDimension = 1920, maxBytes = 5
 
     // Primer intento: mejor calidad visual a la resolución prevista.
     let candidate = await encode('image/webp', 0.84);
-    if (SUPPORTED.has(candidate.type) && candidate.size <= maxBytes) return candidate;
+    if (SUPPORTED.has(candidate.type) && candidate.size <= maxBytes) return rememberDimensions(candidate, canvas.width, canvas.height);
 
     if (candidate.type !== 'image/webp') {
       // Navegador sin WebP: conservar PNG si cabe; si no, intentar JPEG una
       // vez y ajustar la resolución según el peso real de la exportación.
-      if (candidate.type === 'image/png' && candidate.size <= maxBytes) return candidate;
+      if (candidate.type === 'image/png' && candidate.size <= maxBytes) return rememberDimensions(candidate, canvas.width, canvas.height);
       context.save();
       context.globalCompositeOperation = 'destination-over';
       context.fillStyle = '#ffffff';
       context.fillRect(0, 0, canvas.width, canvas.height);
       let fallback = await encode('image/jpeg', 0.82);
       context.restore();
-      if (SUPPORTED.has(fallback.type) && fallback.size <= maxBytes) return fallback;
+      if (SUPPORTED.has(fallback.type) && fallback.size <= maxBytes) return rememberDimensions(fallback, canvas.width, canvas.height);
 
       const sizeRatio = Math.sqrt(maxBytes / Math.max(1, fallback.size));
       const smallerScale = firstScale * Math.max(0.36, Math.min(0.9, sizeRatio * 0.88));
@@ -113,7 +126,7 @@ export async function prepareImageFile(file, { maxDimension = 1920, maxBytes = 5
         // puede caber sin perder transparencia.
         fallback = await encode('image/webp', 0.72);
       }
-      if (SUPPORTED.has(fallback.type) && fallback.size <= maxBytes) return fallback;
+      if (SUPPORTED.has(fallback.type) && fallback.size <= maxBytes) return rememberDimensions(fallback, canvas.width, canvas.height);
       candidate = fallback;
 
     } else {
@@ -123,21 +136,21 @@ export async function prepareImageFile(file, { maxDimension = 1920, maxBytes = 5
       const secondScale = firstScale * Math.max(0.48, Math.min(0.92, ratio * 0.9));
       drawAt(secondScale);
       candidate = await encode('image/webp', 0.76);
-      if (candidate.type === 'image/webp' && candidate.size <= maxBytes) return candidate;
+      if (candidate.type === 'image/webp' && candidate.size <= maxBytes) return rememberDimensions(candidate, canvas.width, canvas.height);
 
       if (candidate.type === 'image/webp') {
         const secondRatio = Math.sqrt(maxBytes / Math.max(1, candidate.size));
         const thirdScale = secondScale * Math.max(0.66, Math.min(0.86, secondRatio * 0.88));
         drawAt(thirdScale);
         candidate = await encode('image/webp', 0.68);
-        if (candidate.type === 'image/webp' && candidate.size <= maxBytes) return candidate;
+        if (candidate.type === 'image/webp' && candidate.size <= maxBytes) return rememberDimensions(candidate, canvas.width, canvas.height);
       }
     }
 
     if (candidate?.size > maxBytes) {
       throw new Error('No fue posible reducir la imagen al tamaño permitido. Elige una fotografía de menor resolución o recórtala e inténtalo de nuevo.');
     }
-    if (SUPPORTED.has(candidate?.type) && candidate.size <= maxBytes) return candidate;
+    if (SUPPORTED.has(candidate?.type) && candidate.size <= maxBytes) return rememberDimensions(candidate, canvas.width, canvas.height);
     throw new Error('Este navegador no pudo exportar la imagen en un formato compatible. Prueba con JPG o PNG.');
   } finally {
     decoded.close?.();

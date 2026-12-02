@@ -35,3 +35,14 @@ html[data-theme="dark"] .app-shell select {
   contain: paint;
 }
 
+
+
+/* Todos los enlaces de la aplicación mantienen una presentación sin subrayado. */
+a,
+a:link,
+a:visited,
+a:hover,
+a:focus,
+a:active {
+  text-decoration: none;
+}

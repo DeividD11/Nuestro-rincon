@@ -2,6 +2,7 @@ import { readPendingRecovery } from '../services/recovery-handoff.js';
 
 export class SessionLifecycleController {
   setupSessionLifecycle() {
+    if (this.sessionChannel) return this.sessionChannel;
     this.sessionChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('nuestro-rincon-session-events') : null;
     if (this.sessionChannel) {
       this.sessionChannel.onmessage = event => {
@@ -29,13 +30,43 @@ export class SessionLifecycleController {
     }
   }
 
+  closeSessionLifecycle() {
+    if (!this.sessionChannel) return false;
+    this.sessionChannel.onmessage = null;
+    this.sessionChannel.close();
+    this.sessionChannel = null;
+    return true;
+  }
+
   localDraftKeyFor(key) {
     const userId = this.session?.user?.id;
     if (!userId) throw new Error('No hay una sesión activa para acceder a borradores locales.');
     return `${userId}:${key}`;
   }
 
+  invalidateSessionOperations(reason = 'session-invalidated') {
+    // Único punto de invalidación de operaciones/cachés ligadas a la sesión.
+    this.stopNotificationPolling?.();
+    this.stopSessionRefreshPolling?.();
+    this.operationRegistry?.abortAll?.(reason);
+    this._bulkDiscardingDrafts = false;
+    this._bulkDiscardOperation = null;
+    this._bulkDiscardOwner = null;
+    this.draftSyncQueue?.clear?.();
+    this._notificationRefreshGeneration = (this._notificationRefreshGeneration || 0) + 1;
+    this._notificationRefreshInFlight = null;
+    this._notificationRefreshOwner = null;
+    this._notificationRefreshRequested = false;
+    this._notificationReadRequests?.clear?.();
+    this._pendingNotificationReads?.clear?.();
+    this._letterStampPreviewGeneration = (this._letterStampPreviewGeneration || 0) + 1;
+    this.letterStampPreviewCache?.clear?.();
+    this.letterStampPreviewQueue = [];
+    this._avatarRefreshAttemptedPath = null;
+  }
+
   resetPrivateSessionState(user = null) {
+    this.invalidateSessionOperations('private-session-reset');
     // Nunca se reutiliza estado privado entre identidades. También invalida
     // peticiones de precarga que aún estén en vuelo para que no repueblen la caché.
     this.routeRequestId++;
@@ -43,6 +74,7 @@ export class SessionLifecycleController {
     this.routeCache.clear();
     this.routePrefetches.clear();
     this.letterThreadCache.clear();
+    this.letterStampPreviewCache?.clear?.();
     this.seenRoutes.clear();
     this.state.user = user;
     this.state.profile = { avatarUrl: null, avatarPath: null };
@@ -64,8 +96,10 @@ export class SessionLifecycleController {
     this._themePointerOrigin = null;
     this.state.pushNotifications = { supported: null, configured: false, subscribed: false, permission: 'default', busy: false };
     this.state.editor = null;
-    window.clearTimeout(this.draftSyncRetryTimer);
-    this.draftSyncRetryTimer = null;
+    for (const timer of ['autosaveTimer', 'localPersistTimer', 'draftSyncRetryTimer', 'searchTimer']) {
+      if (this[timer] != null) globalThis.clearTimeout(this[timer]);
+      this[timer] = null;
+    }
     this.pendingDraftSyncRetryKeys?.clear();
     this.draftSyncNotBefore = 0;
     this.lastDraftSyncStartedAt = 0;
@@ -76,6 +110,8 @@ export class SessionLifecycleController {
     this.state.routeError = null;
     this.state.routeNotice = null;
     this.state.routeLoading = false;
+    this.state.trashBulkActionPending = false;
+    this.state.draftBulkActionPending = false;
   }
 
   async restoreInitialSession() {

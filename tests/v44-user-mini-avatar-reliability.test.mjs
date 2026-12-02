@@ -115,7 +115,7 @@ test('el perfil vuelve a firmarse si no hay imagen lateral sana aunque la ruta s
   assert.match(settings, /sidebarImageMissing/);
   assert.match(settings, /hasSidebarImage\?\./);
   assert.match(navigation, /syncAvatarFromProfile\(previousProfile, this\.state\.profile\)/);
-  assert.match(events, /_avatarRefreshAttemptedPath !== failedPath/);
+  assert.match(events, /_avatarRefreshAttemptedUrl !== failedUrl/);
   assert.match(events, /loadPreferencesInBackground\?\.\(\)\.catch/);
 });
 

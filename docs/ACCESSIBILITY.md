@@ -43,6 +43,9 @@ La auditoría de paleta no cubre todos los colores declarados directamente en co
 - El menú móvil cerrado usa `inert` y `aria-hidden`; al abrirlo, el foco pasa al control de cierre. Al cerrar, se restaura al botón que abrió el menú.
 - Los diálogos de confirmación y vista previa usan `dialog` o `alertdialog`, tienen nombre y descripción accesibles, limitan Tab, responden a Escape, inactivan la aplicación de fondo y devuelven el foco al disparador.
 - Los controles del editor tienen nombres accesibles y son alcanzables mediante teclado.
+- El listado de resultados de búsqueda no se anuncia como una región viva completa: el contenedor mantiene `aria-busy` durante la consulta y el texto breve se comunica mediante `#letter-search-status` (`role="status"`).
+- La lista de códigos recuperados permanece oculta junto con su etiqueta hasta que se importa y descifra una copia; al revelarse, ambos controles pasan a estar disponibles de forma conjunta.
+- Las imágenes adjuntas aceptan una alternativa opcional escrita por la persona. `alt=""` se conserva para contenido decorativo; los sellos y avatares puramente decorativos siguen excluidos del árbol de accesibilidad.
 
 ## Matriz manual obligatoria antes de declarar conformidad
 

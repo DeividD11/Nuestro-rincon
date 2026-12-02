@@ -29,6 +29,8 @@ export class AppView {
     this.avatarNodeCache = new AvatarNodeCache(root);
   }
 
+  destroy() { this.avatarNodeCache?.destroy?.(); return true; }
+
   renderBoot() { return renderBoot(this); }
 
   renderLogin(error = '', notice = '') { return renderLogin(this, error, notice); }
@@ -51,9 +53,10 @@ export class AppView {
     const avatarMarkup = reuseSidebarAvatar
       ? '<span class="avatar" aria-hidden="true"></span>'
       : avatarUrl
-        ? `<span class="avatar has-image is-loading" aria-hidden="true"><span class="avatar-image-placeholder" aria-hidden="true">${avatarInitials}</span><img src="${escapeHtml(avatarUrl)}" alt="" loading="eager" decoding="async" fetchpriority="high" referrerpolicy="no-referrer"></span>`
+        ? `<span class="avatar has-image is-loading" aria-hidden="true"><span class="avatar-image-placeholder" aria-hidden="true">${avatarInitials}</span><img src="${escapeHtml(avatarUrl)}" alt="" width="256" height="256" loading="eager" decoding="async" fetchpriority="high" referrerpolicy="no-referrer"></span>`
         : `<span class="avatar" aria-hidden="true">${avatarInitials}</span>`;
     this.root.innerHTML = `
+      <a class="skip-link" href="#main-content">Saltar al contenido principal</a>
       <div class="mobile-scrim ${state.mobileNavOpen ? 'show' : ''}" data-action="close-mobile-nav" aria-hidden="true"></div>
       <div class="app-shell">
         <aside class="sidebar ${state.mobileNavOpen ? 'open' : ''}" aria-label="Menú de navegación">
@@ -62,7 +65,7 @@ export class AppView {
           <div class="sidebar-bottom"><div class="user-mini">${avatarMarkup}<div><strong>${displayName}</strong><small>Espacio privado</small></div></div><button class="btn btn-ghost" type="button" data-action="logout">↪ Cerrar sesión</button></div>
         </aside>
         <main class="main-area" id="main-content" tabindex="-1" aria-labelledby="page-heading">
-          <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" type="button" data-action="open-mobile-nav" aria-label="Abrir menú" aria-expanded="${Boolean(state.mobileNavOpen)}" aria-controls="primary-navigation">☰</button><div><div class="topbar-kicker">Nuestro Rincón</div><h1 id="page-heading" tabindex="-1">${escapeHtml(PAGE_LABELS[state.route] || 'Correspondencia')}</h1></div></div><div class="topbar-actions"><button class="icon-btn" type="button" data-action="open-notifications" aria-label="Notificaciones" title="Notificaciones">♧${state.notifications.some(item => !item.read_at) ? '<span class="notification-dot" aria-hidden="true"></span>' : ''}</button><button class="btn btn-primary" type="button" data-route="write">＋ Escribir</button></div></header>
+          <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" type="button" data-action="open-mobile-nav" aria-label="Abrir menú" aria-expanded="${Boolean(state.mobileNavOpen)}" aria-controls="primary-navigation">☰</button><div><div class="topbar-kicker">Nuestro Rincón</div><h1 id="page-heading" tabindex="-1">${escapeHtml(PAGE_LABELS[state.route] || 'Correspondencia')}</h1></div></div><div class="topbar-actions"><button class="icon-btn" type="button" data-action="open-notifications" aria-label="Notificaciones" title="Notificaciones">♧${state.notifications.some(item => !item.read_at) ? '<span class="notification-dot" aria-hidden="true"></span>' : ''}</button><a class="btn btn-primary" href="#/write" data-route="write">＋ Escribir</a></div></header>
           <div class="content-wrap">${this.renderRoute(state)}</div>
         </main>
       </div>`;
@@ -72,7 +75,7 @@ export class AppView {
 
   renderRoute(state) {
     if (state.routeLoading) return '<div class="route-skeleton" role="status" aria-label="Cargando contenido"><span class="skeleton-line wide"></span><span class="skeleton-line medium"></span><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card short"></div></div>';
-    if (state.routeError) return `<div class="route-error" role="alert"><span class="route-error-icon">↻</span><h2>No pudimos abrir esta sección</h2><p>${escapeHtml(state.routeError)}</p><div class="route-error-actions"><button class="btn btn-primary" data-action="retry-route">Volver a intentar</button><button class="btn btn-ghost" data-route="home">Ir al inicio</button></div></div>`;
+    if (state.routeError) return `<div class="route-error" role="alert"><span class="route-error-icon">↻</span><h2>No pudimos abrir esta sección</h2><p>${escapeHtml(state.routeError)}</p><div class="route-error-actions"><button class="btn btn-primary" data-action="retry-route">Volver a intentar</button><a class="btn btn-ghost" href="#/home" data-route="home">Ir al inicio</a></div></div>`;
     let content;
     switch (state.route) {
       case 'home': content = this.renderHome(state); break;

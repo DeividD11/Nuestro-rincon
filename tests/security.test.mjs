@@ -54,7 +54,7 @@ test('las cartas enviadas incluyen la marca de lectura registrada para el destin
   assert.match(letters, /readByRecipientAt: recipientState\?\.read_at/);
   assert.match(letters, /recipientStatesFor\(threadRows\)/);
   assert.match(letters, /recipient_read_at/);
-  assert.match(view, /Leída el \$\{formatDate\(letter\.readByRecipientAt\)\}/);
+  assert.match(view, /Leída el \$\{renderDateTime\(letter\.readByRecipientAt, \{ timeZone: state\.settings\?\.time_zone \}\)\}/);
   assert.match(view, /Entregada · pendiente de lectura/);
   assert.match(view, /Recibida · pendiente de lectura/);
 });

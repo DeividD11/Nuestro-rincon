@@ -1,8 +1,9 @@
-import { putLocalDraft, getLocalDraft, deleteLocalDraft, getLocalDraftsForUser, deleteLocalDraftsForUser } from '../services/local-drafts.js';
+import { putLocalDraft, getLocalDraft, deleteLocalDraft, deleteLocalDraftsForUserStrict } from '../services/local-drafts.js';
 import { ApiError } from '../services/api-client.js';
 import { plainTextFromHtml, sanitizeRichHtml, showToast, showConfirmDialog, escapeHtml, beginActionToast } from '../utils/dom.js';
 import { readPendingRecovery, createPendingRegistration, clearPendingRecovery, markPendingRecoveryConfirmed, isUncertainRequestError } from '../services/recovery-handoff.js';
 import { encryptRecoveryVault, decryptRecoveryVault, downloadRecoveryVault } from '../services/recovery-vault.js';
+import { captureSessionSnapshot, hasSameSessionIdentity, isCurrentSession } from '../utils/session-context.js';
 
 export async function handleSubmit(event) {
 const form = event.target;
@@ -24,9 +25,21 @@ const actionFeedbackMessages = {
   'recovery-code-form': 'Renovando los códigos de recuperación…'
 };
 let actionFeedback = actionFeedbackMessages[form.id] ? beginActionToast(actionFeedbackMessages[form.id]) : null;
+const sessionScopedForm = new Set(['settings-form', 'profile-form', 'account-form', 'password-form', 'delete-account-form', 'recovery-code-form']).has(form.id);
+const sessionOwner = sessionScopedForm ? captureSessionSnapshot(this.session) : null;
+const sessionIsCurrent = () => !sessionScopedForm || isCurrentSession(this.session, sessionOwner);
+const assertSessionCurrent = () => {
+  if (!sessionIsCurrent()) {
+    const error = new Error('La sesión cambió mientras se procesaba la operación. No se aplicaron sus resultados a la cuenta actual.');
+    error.code = 'SESSION_CONTEXT_CHANGED';
+    error.silent = true;
+    throw error;
+  }
+};
 try {
   if (form.id === 'login-form') {
     await this.session.login(data.identifier, data.password);
+    this.setupSessionLifecycle?.();
     actionFeedback?.update('Acceso verificado. Preparando tu espacio privado…');
     this.resetPrivateSessionState(this.session.user);
     this.applyTheme(this.readCachedTheme() || 'system');
@@ -105,16 +118,17 @@ try {
     if (!file || typeof file.text !== 'function' || file.size > 100_000) throw new Error('Selecciona una copia JSON válida de Nuestro Rincón.');
     const codes = await decryptRecoveryVault(await file.text(), data.passphrase);
     const select = this.root.querySelector('#recovery-vault-code-select');
+    const selectField = this.root.querySelector('#recovery-vault-code-field');
     const input = this.root.querySelector('#recovery-code');
     const status = this.root.querySelector('#recovery-vault-import-status');
-    if (!select || !input || !status) throw new Error('No se encontró el formulario de recuperación para cargar los códigos.');
+    if (!select || !selectField || !input || !status) throw new Error('No se encontró el formulario de recuperación para cargar los códigos.');
     select.replaceChildren(...codes.map((code, index) => {
       const option = document.createElement('option');
       option.value = code;
       option.textContent = `Código de respaldo ${index + 1}`;
       return option;
     }));
-    select.hidden = false;
+    selectField.hidden = false;
     input.value = codes[0];
     status.textContent = 'Copia desbloqueada. Se encontraron diez códigos; elige uno que no hayas utilizado.';
     actionFeedback?.success('La copia protegida se abrió. Selecciona un código disponible.');
@@ -128,28 +142,37 @@ try {
     actionFeedback?.success('La copia cifrada se descargó. Conserva también su frase secreta.');
     form.reset();
   } else if (form.id === 'profile-form') {
+    assertSessionCurrent();
     const result = await this.repository.renameProfile(data.displayName.trim());
+    assertSessionCurrent();
     this.session.user = { ...this.session.user, ...result.user };
     this.state.user = this.session.user;
     actionFeedback?.success('Tu nombre se actualizó correctamente.');
     this.render();
   } else if (form.id === 'account-form') {
+    assertSessionCurrent();
     const result = await this.session.api.auth('account:update', {
       username: data.username,
       email: data.email,
       currentPassword: data.currentPassword
     });
+    assertSessionCurrent();
     this.session.user = { ...this.session.user, ...result.user };
     this.state.user = this.session.user;
     actionFeedback?.success('Los datos de tu cuenta se actualizaron correctamente.');
     this.render();
   } else if (form.id === 'password-form') {
+    assertSessionCurrent();
     if (data.newPassword !== data.confirmPassword) throw new Error('La confirmación de la nueva contraseña no coincide.');
     await this.session.api.auth('password:update', {
       currentPassword: data.currentPassword,
       newPassword: data.newPassword
     });
-    await this.repository.sessions().then(result => { this.state.sessions = result.sessions || []; }).catch(() => {});
+    assertSessionCurrent();
+    await this.repository.sessions().then(result => {
+      if (sessionIsCurrent()) this.state.sessions = result.sessions || [];
+    }).catch(() => {});
+    assertSessionCurrent();
     actionFeedback?.success('La contraseña se actualizó y las demás sesiones se cerraron.');
     this.render();
   } else if (form.id === 'recovery-code-form') {
@@ -161,11 +184,13 @@ try {
       // Compatibilidad: no descartar una rotación de un solo código creada antes de esta versión.
       this._lastRecoveryCode = pending.recoveryCode;
       this._lastRecoveryCodes = [pending.recoveryCode];
+      assertSessionCurrent();
       const result = await this.session.api.auth('recovery-code:rotate', {
         currentPassword: data.currentPassword,
         recoveryCode: pending.recoveryCode,
         requestId: pending.requestId
       });
+      assertSessionCurrent();
       markPendingRecoveryConfirmed();
       this.view.renderRecoveryCode(pending.recoveryCode, {
         message: result.alreadyRotated
@@ -178,11 +203,13 @@ try {
     } else {
       this._lastRecoveryCodes = pending.recoveryCodes;
       this._lastRecoveryCode = pending.recoveryCodes.join('\n');
+      assertSessionCurrent();
       const result = await this.session.api.auth('recovery-codes:rotate', {
         currentPassword: data.currentPassword,
         recoveryCodes: pending.recoveryCodes,
         requestId: pending.requestId
       });
+      assertSessionCurrent();
       markPendingRecoveryConfirmed();
       this.view.renderRecoveryCode(pending.recoveryCodes, {
         bundle: true,
@@ -206,20 +233,58 @@ try {
       cancelLabel: 'Conservar cuenta'
     });
     if (!approved) return;
+    assertSessionCurrent();
     actionFeedback = beginActionToast('Eliminando tu cuenta de manera segura…');
-    const userId = this.session.user.id;
+    const userId = sessionOwner.userId;
     const result = await this.session.api.auth('account:delete', {
       currentPassword: data.currentPassword,
       confirmation: data.confirmation
     });
     if (!result.deleted) throw new Error('La cuenta no pudo eliminarse.');
-    this.stopNotificationPolling();
-    this.stopSessionRefreshPolling();
-    await deleteLocalDraftsForUser(userId);
-    try { localStorage.removeItem(`nuestro-rincon:theme:${userId}`); localStorage.removeItem(`nuestro-rincon:draft-emergency:${userId}`); } catch {}
-    this.resetPrivateSessionState(null);
-    this.session.clearSession();
-    this.state.editor = null;
+    let localCleanupError = null;
+    const stillOwnsDeletedAccount = hasSameSessionIdentity(this.session, sessionOwner);
+    try {
+      if (stillOwnsDeletedAccount) {
+        // Invalidar antes de esperar IndexedDB: cualquier respuesta asíncrona de
+        // la cuenta eliminada deja de ser válida y no puede volver a escribir.
+        this.invalidateSessionOperations?.('account-deleted');
+        this.stopNotificationPolling();
+        this.stopSessionRefreshPolling();
+        this.sessionChannel?.postMessage({ type: 'session-revoked', sessionId: sessionOwner.sessionId });
+        this.closeSessionLifecycle?.();
+        this.session.clearSession();
+        this.resetPrivateSessionState(null);
+        this.state.editor = null;
+      }
+      await deleteLocalDraftsForUserStrict(userId);
+    } catch (error) {
+      localCleanupError = error;
+    } finally {
+      // Siempre se intenta retirar el respaldo sensible local, incluso si
+      // IndexedDB está bloqueado. No se toca una sesión nueva iniciada después.
+      for (const key of [`nuestro-rincon:theme:${userId}`, `nuestro-rincon:draft-emergency:${userId}`]) {
+        try { localStorage.removeItem(key); }
+        catch (error) { localCleanupError ||= error; }
+      }
+      if (!this.session?.user?.id) {
+        this.stopNotificationPolling();
+        this.stopSessionRefreshPolling();
+        this.operationRegistry?.abortAll?.('account-deleted-finally');
+        this.closeSessionLifecycle?.();
+      }
+    }
+    if (!stillOwnsDeletedAccount) {
+      actionFeedback?.dismiss?.();
+      return;
+    }
+    if (localCleanupError) {
+      const warning = 'La cuenta se eliminó en el servidor y la sesión se cerró, pero no se pudo confirmar la limpieza de todos los datos locales de este navegador. Cierra las demás pestañas de Nuestro Rincón y vuelve a abrir el sitio para completar la limpieza.';
+      this.view.renderLogin('', warning);
+      const cleanupError = new Error(warning);
+      cleanupError.code = 'LOCAL_CLEANUP_INCOMPLETE';
+      cleanupError.cause = localCleanupError;
+      throw cleanupError;
+    }
     this.view.renderLogin('', 'Tu cuenta se eliminó correctamente. Las cartas ya enviadas se conservaron para la otra persona.');
     actionFeedback.success('Tu cuenta se eliminó correctamente.');
   } else if (form.id === 'settings-form') {
@@ -230,7 +295,9 @@ try {
       timeZone: formData.get('timeZone'),
       notificationsEnabled: formData.get('notifications') === 'on'
     };
+    assertSessionCurrent();
     const result = await this.repository.saveSettings(payload);
+    assertSessionCurrent();
     const themeChangedWhileSaving = themeVersion !== (this._themePreferenceVersion || 0);
     const currentTheme = this.state.settings.theme;
     const savedTheme = ['light', 'dark', 'system'].includes(result.settings?.theme)
@@ -249,6 +316,10 @@ try {
     actionFeedback?.success('Las preferencias se guardaron correctamente.');
   }
 } catch (error) {
+  if (error?.code === 'SESSION_CONTEXT_CHANGED' || (sessionScopedForm && !isCurrentSession(this.session, sessionOwner) && error?.code !== 'LOCAL_CLEANUP_INCOMPLETE')) {
+    actionFeedback?.dismiss?.();
+    return;
+  }
   if (actionFeedback) {
     actionFeedback.error(error.message || 'No se pudo completar la acción.');
     error.actionFeedbackShown = true;

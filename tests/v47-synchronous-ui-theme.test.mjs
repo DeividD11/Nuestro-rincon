@@ -165,9 +165,11 @@ test('la transición circular utiliza view transitions y un radio vectorial desd
 
 test('el avatar presenta un estado de sincronización antes de subir y confirma después de decodificar la imagen', async () => {
   const controller = await read('../assets/js/controllers/settings-controller.js');
+  const avatarService = await read('../assets/js/services/profile-avatar-service.js');
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   assert.match(controller, /beginActionToast\('Preparando y subiendo tu avatar/);
-  assert.match(controller, /this\.updateAvatarPreview\(previewUrl,[\s\S]*?await this\.repository\.prepareMediaUpload/);
+  assert.match(controller, /this\.updateAvatarPreview\(previewUrl,[\s\S]*?await saveProfileAvatar/);
+  assert.match(avatarService, /await repository\.prepareMediaUpload/);
   assert.match(controller, /await this\.waitForAvatarImage\(warmedImage\)/);
   assert.match(controller, /feedback\.success\('Tu avatar se actualizó y ya está sincronizado\.'/);
   assert.match(events, /if \(!error\?\.actionFeedbackShown\) showToast/);

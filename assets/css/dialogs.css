@@ -4,7 +4,7 @@
 .toast-region {
   right: max(18px, env(safe-area-inset-right));
   bottom: max(18px, env(safe-area-inset-bottom));
-  z-index: 140;
+  z-index: var(--z-toast);
   width: min(410px, calc(100vw - 32px));
   max-width: none;
   gap: 10px;
@@ -52,7 +52,7 @@
   line-height: 1;
 }
 .toast-close:hover { background: var(--surface-soft, #f3e9df); color: var(--ink); }
-.toast-close:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.toast-close:focus-visible { outline: 3px solid var(--focus-ring, var(--accent-2)); outline-offset: 3px; }
 .toast-success { border-left: 3px solid #718c70; }
 .toast-success .toast-icon { background: #e8f0e5; color: #496b4a; }
 .toast-error { border-left: 3px solid #b75d55; }
@@ -62,7 +62,7 @@
 .nr-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 160;
+  z-index: var(--z-dialog);
   display: grid;
   place-items: center;
   overflow-y: auto;
@@ -74,6 +74,8 @@
 }
 .nr-dialog {
   width: min(100%, 484px);
+  max-height: 88vh;
+  max-height: min(88vh, 720px);
   max-height: min(88dvh, 720px);
   overflow-y: auto;
   padding: clamp(22px, 4vw, 30px);
@@ -100,6 +102,26 @@
 .nr-dialog-copy { min-width: 0; }
 .nr-dialog h2 { margin: 1px 0 8px; color: var(--ink); font: 500 clamp(23px, 4vw, 27px)/1.18 var(--serif); letter-spacing: -.025em; text-wrap: balance; }
 .nr-dialog-message { margin: 0; color: var(--text-soft, var(--muted)); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.nr-dialog-field { display: grid; gap: 8px; margin: 20px 0 0 65px; min-width: 0; }
+.nr-dialog-field label { color: var(--ink); font-size: 12px; font-weight: 700; }
+.nr-dialog-input {
+  display: block;
+  width: 100%;
+  min-height: 112px;
+  max-height: 34vh;
+  max-height: 34dvh;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-soft, #f8f2eb);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.nr-dialog-input::placeholder { color: var(--placeholder); opacity: 1; }
+.nr-dialog-input:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .nr-dialog-detail {
   margin: 19px 0 0 65px;
   padding: 13px 15px;
@@ -124,7 +146,7 @@
 .nr-dialog-confirm-danger:hover { background: #873832; }
 .nr-dialog-backdrop[data-tone="danger"] .nr-dialog-icon { background: #f8e7e4; color: #a34640; }
 .nr-dialog-backdrop[data-tone="warning"] .nr-dialog-icon { background: #f5ecdc; color: #906027; }
-.nr-dialog button:focus-visible { outline: 3px solid rgba(183,125,106,.55); outline-offset: 3px; }
+.nr-dialog button:focus-visible { outline: 3px solid var(--focus-ring, #a36856); outline-offset: 3px; }
 
 html[data-theme="dark"] .app-toast,
 html[data-theme="dark"] .nr-dialog {
@@ -139,7 +161,8 @@ html[data-theme="dark"] .toast-error .toast-icon { background: #422a28; color: #
 html[data-theme="dark"] .toast-close:hover,
 html[data-theme="dark"] .nr-dialog-cancel:hover { background: var(--surface-soft, #2b2724); }
 html[data-theme="dark"] .nr-dialog-icon { background: var(--surface-soft, #2b2724); }
-html[data-theme="dark"] .nr-dialog-detail { border-color: var(--line); background: var(--surface-soft, #282421); }
+html[data-theme="dark"] .nr-dialog-detail,
+html[data-theme="dark"] .nr-dialog-input { border-color: var(--line); background: var(--surface-soft, #282421); }
 html[data-theme="dark"] .nr-dialog-backdrop { background: rgba(0,0,0,.68); }
 html[data-theme="dark"] .nr-dialog-backdrop[data-tone="danger"] .nr-dialog-icon { background: #422a28; color: #e5a29a; }
 html[data-theme="dark"] .nr-dialog-backdrop[data-tone="warning"] .nr-dialog-icon { background: #403426; color: #e0bd80; }
@@ -149,12 +172,14 @@ html[data-theme="dark"] .nr-dialog-backdrop[data-tone="warning"] .nr-dialog-icon
 
 @media (max-width: 540px) {
   .nr-dialog-backdrop { align-items: end; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
-  .nr-dialog { width: 100%; max-width: none; max-height: min(82dvh, 660px); padding: 22px 19px 19px; border-radius: 23px; }
+  .nr-dialog { width: 100%; max-width: none; max-height: 82vh; max-height: min(82vh, 660px); max-height: min(82dvh, 660px); padding: 22px 19px 19px; border-radius: 23px; }
   .nr-dialog-header { grid-template-columns: 43px minmax(0,1fr); gap: 12px; }
   .nr-dialog-icon { width: 42px; height: 42px; border-radius: 14px; }
   .nr-dialog h2 { font-size: 24px; }
   .nr-dialog-message { font-size: 12px; }
   .nr-dialog-detail { margin: 16px 0 0; padding: 12px 13px; }
+  .nr-dialog-field { margin: 16px 0 0; }
+  .nr-dialog-input { min-height: 104px; font-size: 16px; }
   .nr-dialog-actions { display: grid; grid-template-columns: minmax(0,1fr); margin-top: 20px; }
   .nr-dialog-actions .btn { width: 100%; }
   .toast-region { right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: calc(100vw - 24px); }
@@ -174,7 +199,8 @@ html[data-theme="dark"] .nr-dialog-backdrop[data-tone="warning"] .nr-dialog-icon
   left: 50%;
   top: 50%;
   margin: -8px 0 0 -8px;
-  border: 2px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  border: 2px solid rgba(133, 88, 73, .24);
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
   border-top-color: var(--accent-2, var(--accent));
   border-radius: 50%;
   animation: toast-action-spin .72s linear infinite;

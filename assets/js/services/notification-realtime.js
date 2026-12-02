@@ -112,25 +112,27 @@ export class NotificationRealtime {
     if (this.topic && isValidNotificationTopic(this.topic)) return this.connect();
     if (this.topicPromise) return this.topicPromise;
     const generation = this.generation;
-    this.topicPromise = Promise.resolve().then(() => this.repository.notificationRealtime()).then(result => {
+    let request;
+    request = Promise.resolve().then(() => this.repository.notificationRealtime()).then(result => {
       if (!this.running || generation !== this.generation) return;
       const topic = String(result?.topic || '');
       if (!isValidNotificationTopic(topic)) throw new Error('NOTIFICATION_REALTIME_TOPIC_INVALID');
       this.topic = topic;
       this.connect();
     }).catch(error => {
+      if (!this.running || generation !== this.generation) return;
       if (error?.status === 401) this.onUnauthorized(error);
       // Un Edge Function antiguo puede no reconocer aún la acción nueva.
-      // Conserva el sondeo de respaldo sin golpear el mismo endpoint en bucle.
       if (error?.code === 'UNKNOWN_ACTION' || error?.code === 'NOT_FOUND') {
         this.unsupported = true;
         return;
       }
       this.scheduleReconnect();
     }).finally(() => {
-      this.topicPromise = null;
+      if (this.topicPromise === request) this.topicPromise = null;
     });
-    return this.topicPromise;
+    this.topicPromise = request;
+    return request;
   }
 
   resume() {

@@ -6,7 +6,8 @@ const root = new URL('../', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('supabase/diagnostics/edge-rpc-contract.json', root), 'utf8'));
 const sourceFiles = [
   'supabase/functions/auth-api/index.ts',
-  'supabase/functions/letters-api/index.ts'
+  'supabase/functions/letters-api/index.ts',
+  'supabase/functions/media-cleanup-worker/index.ts'
 ];
 
 function extractRpcNames(source) {

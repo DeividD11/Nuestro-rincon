@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(20);
 
 select ok(has_function_privilege('service_role', 'public.claim_private_media_cleanup_jobs(integer,timestamp with time zone)', 'execute'), 'service_role puede reclamar trabajos de limpieza');
 select ok(has_function_privilege('service_role', 'public.finish_private_media_cleanup_job(uuid,boolean,text,timestamp with time zone)', 'execute'), 'service_role puede completar o reintentar trabajos');
@@ -39,12 +39,13 @@ values (
 set local role service_role;
 update public.letters set body = '<p>Sin imagen</p>' where id='a3000000-0000-4000-8000-000000000003';
 reset role;
-select is((select count(*)::integer from public.private_media_cleanup_jobs where object_path='letters/a3000000-0000-4000-8000-000000000003/a1000000-0000-4000-8000-000000000001/a4000000-0000-4000-8000-000000000004.webp'), 1, 'al quitar la imagen, el trigger encola una sola ruta');
+select is((select count(*)::integer from public.private_media_cleanup_jobs where object_path='letters/a3000000-0000-4000-8000-000000000003/a1000000-0000-4000-8000-000000000001/a4000000-0000-4000-8000-000000000004.webp'), 0, 'no se encola mientras una versión sigue referenciando la imagen');
 select is((select count(*)::integer from public.claim_private_media_cleanup_jobs(20, clock_timestamp())), 0, 'la ruta no se reclama mientras una versión todavía la referencia');
 
 set local role service_role;
 delete from public.letter_versions where id='a5000000-0000-4000-8000-000000000005';
 reset role;
+select is((select count(*)::integer from public.private_media_cleanup_jobs where object_path='letters/a3000000-0000-4000-8000-000000000003/a1000000-0000-4000-8000-000000000001/a4000000-0000-4000-8000-000000000004.webp'), 1, 'al desaparecer la última referencia, el trigger encola una sola ruta');
 create temporary table claimed_media_cleanup on commit drop as
 select * from public.claim_private_media_cleanup_jobs(20, clock_timestamp());
 select is((select count(*)::integer from claimed_media_cleanup), 1, 'la ruta se reclama al desaparecer la última referencia');
@@ -58,6 +59,6 @@ select is(public.finish_private_media_cleanup_job((select id from retried_media_
 select is((select status from public.private_media_cleanup_jobs limit 1), 'completed', 'el estado completado queda registrado');
 select is((select count(*)::integer from public.claim_private_media_cleanup_jobs(20, clock_timestamp() + interval '1 day')), 0, 'un trabajo completado no se vuelve a reclamar');
 
-select ok(not exists (select 1 from public.private_media_cleanup_jobs where object_path !~ '^letters/[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$'), 'ningún trabajo almacena rutas fuera del patrón de cartas');
+select ok(not exists (select 1 from public.private_media_cleanup_jobs where object_path !~* '^(letters/[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}|[0-9a-f-]{36}/avatars/[0-9a-f-]{36})\.(jpg|jpeg|png|webp)$'), 'ningún trabajo almacena rutas fuera de los patrones de cartas o avatares');
 select * from finish();
 rollback;

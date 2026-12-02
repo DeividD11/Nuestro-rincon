@@ -26,10 +26,12 @@ test('AppController compone módulos de dominio, inicialización, eventos y cicl
   const initialization = await read('../assets/js/controllers/app-initialization-controller.js');
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   const lifecycle = await read('../assets/js/controllers/session-lifecycle-controller.js');
-  assert.match(initialization, /async init\(\)[\s\S]*await this\.restoreInitialSession\(\)/);
+  assert.match(initialization, /init\(\)[\s\S]*const request = \(async \(\) =>[\s\S]*await this\.restoreInitialSession\(\)/);
+  assert.match(initialization, /if \(this\._initializationPromise\) return this\._initializationPromise/);
+  assert.match(initialization, /destroy\(\)[\s\S]*unbindEvents/);
   assert.doesNotMatch(initialization, /addEventListener/);
-  assert.match(events, /root\.addEventListener\('click'/);
-  assert.match(events, /root\.addEventListener\('submit'/);
+  assert.match(events, /listen\(this\.root, 'click'/);
+  assert.match(events, /listen\(this\.root, 'submit'/);
   assert.match(lifecycle, /async restoreInitialSession\(\)/);
   assert.match(events, /handleSubmit\.call\(this, event\)/);
   assert.match(events, /handleClick\.call\(this, event\)/);

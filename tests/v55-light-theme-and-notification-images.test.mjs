@@ -51,17 +51,19 @@ test('la miniatura de una notificación con remitente incorrecto no se represent
     notificationPagination: { hasMore: false, loadedCount: 1 }
   });
 
-  assert.match(markup, /class="letter-stamp notification-type-icon" aria-hidden="true">✉<\/div>/);
+  assert.match(markup, /class="letter-stamp notification-type-icon" aria-hidden="true">✉<\/span>/);
   assert.doesNotMatch(markup, /data-image-path=/);
 });
 
 test('el hidratador valida también el remitente antes de firmar la miniatura privada', async () => {
   const source = await readSource('../assets/js/controllers/app-event-coordinator-controller.js');
-  const start = source.indexOf('async hydrateLetterStampPreviews()');
+  const start = source.indexOf('async hydrateLetterStampPreviews(addedNodes = null)');
   const end = source.indexOf('observeLetterBodyImages()', start);
   const body = source.slice(start, end);
-  assert.match(body, /const senderId = String\(stamp\.dataset\.senderId \|\| ''\)/);
-  assert.match(body, /match\[2\] !== senderId/);
+  const batchStart = source.indexOf('async drainLetterStampPreviewQueue()');
+  const batchBody = source.slice(batchStart, source.indexOf('observeLetterBodyImages()', batchStart));
+  assert.match(batchBody, /const senderId = String\(stamp\.dataset\.senderId \|\| ''\)/);
+  assert.match(batchBody, /match\[2\] !== senderId/);
   assert.match(body, /\.letter-stamp\[data-letter-id\]\[data-image-path\]/);
 });
 
@@ -81,7 +83,7 @@ test('el tema claro usa superficies cálidas, sin fondos blancos puros, y conser
 
 test('el tema claro mantiene diferenciación tonal sin alterar las dimensiones de las tarjetas y los sellos', async () => {
   const themeCss = await readSource('../assets/css/theme-light-polish.css');
-  assert.match(themeCss, /\.notification-item > \.notification-type-icon\s*\{[\s\S]*?width:\s*42px/);
+  assert.match(themeCss, /\.notification-item \.notification-type-icon\s*\{[\s\S]*?width:\s*42px/);
   assert.match(themeCss, /\.letter-stamp:not\(\.has-image\)/);
   assert.match(themeCss, /border:\s*1px solid var\(--line\)/);
   assert.match(themeCss, /--shadow-card:/);

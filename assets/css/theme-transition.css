@@ -1,3 +1,6 @@
+/* View Transitions solo decoran el cambio de tema. app.css conserva la transición
+   cromática básica para navegadores sin soporte de estos pseudo-elementos. */
+@supports selector(::view-transition-new(root)) {
 /* Revelación radial nativa de View Transitions: el tema nuevo nace en el control. */
 html.theme-circular-transition::view-transition-group(root) {
   animation-duration: 720ms;
@@ -23,4 +26,6 @@ html.theme-circular-transition::view-transition-new(root) {
     animation: none;
     clip-path: none;
   }
+}
+
 }

@@ -252,9 +252,10 @@ test('la pantalla del código permanece estable hasta la confirmación manual de
   assert.match(controller, /async refreshSessions\(\) \{[\s\S]*?if \(readPendingRecovery\(\)/);
   assert.match(controller, /startSessionRefreshPolling\(\) \{[\s\S]*?if \(readPendingRecovery\(\) \|\| !this\.session\?\.user\) return/);
   assert.match(controller, /startNotificationPolling\(\) \{[\s\S]*?if \(readPendingRecovery\(\) \|\| !this\.session\?\.user\) return/);
-  assert.match(controller, /document.addEventListener\('visibilitychange',[\s\S]*?if \(readPendingRecovery\(\) \|\| !this\.session\.user\) return/);
+  const eventCoordinator = await read('../assets/js/controllers/app-event-coordinator-controller.js');
+  assert.match(eventCoordinator, /listen\(document, 'visibilitychange',[\s\S]*?if \(readPendingRecovery\(\) \|\| !this\.session\.user\) return/);
   assert.match(controller, /async refreshNotifications\(\) \{\s*if \(readPendingRecovery\(\) \|\| !this\.session\?\.user\) return/);
-  assert.match(controller, /async syncPendingLocalDrafts\(\) \{\s*if \(readPendingRecovery\(\)/);
+  assert.match(controller, /async syncPendingLocalDrafts\(\) \{\s*const owner = captureSessionSnapshot\(this\.session\);[\s\S]*?if \(readPendingRecovery\(\)/);
   assert.match(controller, /this\.session\.restore\(\)/);
   assert.match(controller, /document\.execCommand\('copy'\)/);
   assert.match(controller, /El código quedó seleccionado para copiarlo manualmente/);

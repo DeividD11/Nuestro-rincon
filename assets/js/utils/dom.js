@@ -6,6 +6,41 @@ export function escapeHtml(value = '') {
   })[char]);
 }
 
+/** Devuelve solo URL HTTPS firmadas del bucket privado y sus dos rutas de lectura.
+ * La misma allowlist se reutiliza en vistas, saneamiento y exportaciones.
+ */
+export function getPrivateMediaReadUrl(source) {
+  if (typeof source !== 'string' || !source.trim()) return '';
+  try {
+    const url = new URL(source);
+    const expectedOrigin = new URL(APP_CONFIG.supabaseUrl).origin;
+    const allowedPath = url.pathname.startsWith('/storage/v1/object/sign/private-media/')
+      || url.pathname.startsWith('/storage/v1/render/image/sign/private-media/');
+    if (url.protocol !== 'https:' || url.origin !== expectedOrigin || !allowedPath
+      || url.username || url.password || url.hash) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+export function isPrivateMediaTransformUrl(source) {
+  const safeUrl = getPrivateMediaReadUrl(source);
+  if (!safeUrl) return false;
+  try { return new URL(safeUrl).pathname.startsWith('/storage/v1/render/image/sign/private-media/'); }
+  catch { return false; }
+}
+
+/** Devuelve una URL privada original firmada; se usa solo como fallback de
+ * lectura cuando falla una URL optimizada. La allowlist de origen sigue siendo común.
+ */
+export function getPrivateMediaOriginalReadUrl(source) {
+  const safeUrl = getPrivateMediaReadUrl(source);
+  if (!safeUrl) return '';
+  try { return new URL(safeUrl).pathname.startsWith('/storage/v1/object/sign/private-media/') ? safeUrl : ''; }
+  catch { return ''; }
+}
+
 const ALLOWED_TAGS = new Set(['P', 'DIV', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'IMG']);
 const ALLOWED_ALIGN = new Set(['left', 'center', 'right', 'justify']);
 
@@ -28,20 +63,24 @@ export function sanitizeRichHtml(html = '') {
     const clean = document.createElement(tag.toLowerCase());
     if (tag === 'IMG') {
       const path = String(node.getAttribute('data-image-path') || '');
-      // No mostrar ni persistir nombres locales de archivos como texto alternativo.
-      const alt = 'Imagen adjunta';
+      // La alternativa la escribe quien adjunta la imagen; un alt vacío es válido
+      // cuando la imagen es puramente decorativa. Nunca se deriva del nombre local.
+      const alt = String(node.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 300);
       if (!/^letters\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$/i.test(path)) return fragment;
       clean.setAttribute('data-image-path', path);
-      clean.setAttribute('alt', alt || 'Imagen adjunta');
+      clean.setAttribute('alt', alt);
+      for (const attribute of ['width', 'height']) {
+        const dimension = Number(node.getAttribute(attribute));
+        if (Number.isSafeInteger(dimension) && dimension > 0 && dimension <= 2048) {
+          clean.setAttribute(attribute, String(dimension));
+        }
+      }
       const source = String(node.getAttribute('src') || '');
       if (source.startsWith('blob:')) {
         clean.setAttribute('src', source);
       } else {
-        try {
-          const url = new URL(source);
-          const origin = new URL(APP_CONFIG.supabaseUrl).origin;
-          if (url.origin === origin && url.pathname.startsWith('/storage/v1/object/sign/private-media/')) clean.setAttribute('src', url.href);
-        } catch { /* La imagen se vuelve a firmar al abrir la carta. */ }
+        const safeSource = getPrivateMediaReadUrl(source);
+        if (safeSource) clean.setAttribute('src', safeSource);
       }
       clean.setAttribute('loading', 'lazy');
       clean.setAttribute('decoding', 'async');
@@ -227,6 +266,171 @@ export function showConfirmDialog({
   document.addEventListener('keydown', onKeyDown, true);
   activeConfirmDialog = { promise, close: cleanup };
   cancelButton.focus({ preventScroll: true });
+  return promise;
+}
+
+/**
+ * Diálogo accesible con campo de texto. Devuelve el texto confirmado o null
+ * cuando la persona cancela, pulsa Escape o cierra el fondo.
+ */
+export function showTextInputDialog({
+  title = 'Escribe una descripción',
+  message = '',
+  label = 'Descripción (opcional)',
+  initialValue = '',
+  placeholder = '',
+  maxLength = 300,
+  confirmLabel = 'Continuar',
+  cancelLabel = 'Cancelar',
+  icon = '✎'
+} = {}) {
+  if (typeof document === 'undefined' || !document.body) return Promise.resolve(null);
+  if (activeConfirmDialog) return Promise.resolve(null);
+
+  const sequence = ++dialogSequence;
+  const titleId = `app-input-title-${sequence}`;
+  const messageId = `app-input-message-${sequence}`;
+  const labelId = `app-input-label-${sequence}`;
+  const inputId = `app-input-value-${sequence}`;
+  const previousFocus = document.activeElement;
+  const appSurface = document.querySelector('.app-root');
+  const previousAriaHidden = appSurface?.getAttribute('aria-hidden');
+  const previousOverflow = document.body.style.overflow;
+  const previousPosition = document.body.style.position;
+  const previousTop = document.body.style.top;
+  const previousWidth = document.body.style.width;
+  const previousHtmlOverflow = document.documentElement.style.overflow;
+  const scrollY = window.scrollY || window.pageYOffset || 0;
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'nr-dialog-backdrop';
+  backdrop.dataset.tone = 'neutral';
+
+  const dialog = document.createElement('section');
+  dialog.className = 'nr-dialog';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-labelledby', titleId);
+  dialog.setAttribute('aria-describedby', messageId);
+
+  const header = document.createElement('div');
+  header.className = 'nr-dialog-header';
+  const iconNode = document.createElement('span');
+  iconNode.className = 'nr-dialog-icon';
+  iconNode.setAttribute('aria-hidden', 'true');
+  iconNode.textContent = icon;
+  const copy = document.createElement('div');
+  copy.className = 'nr-dialog-copy';
+  const heading = document.createElement('h2');
+  heading.id = titleId;
+  heading.textContent = title;
+  const messageNode = document.createElement('p');
+  messageNode.id = messageId;
+  messageNode.className = 'nr-dialog-message';
+  messageNode.textContent = message;
+  copy.append(heading, messageNode);
+  header.append(iconNode, copy);
+  dialog.append(header);
+
+  const field = document.createElement('div');
+  field.className = 'nr-dialog-field';
+  const inputLabel = document.createElement('label');
+  inputLabel.id = labelId;
+  inputLabel.htmlFor = inputId;
+  inputLabel.textContent = label;
+  const input = document.createElement('textarea');
+  input.id = inputId;
+  input.className = 'nr-dialog-input';
+  input.rows = 4;
+  input.maxLength = Math.max(1, Math.min(300, Number(maxLength) || 300));
+  input.value = String(initialValue || '').slice(0, input.maxLength);
+  input.placeholder = String(placeholder || '');
+  input.setAttribute('aria-labelledby', labelId);
+  input.setAttribute('aria-describedby', messageId);
+  field.append(inputLabel, input);
+  dialog.append(field);
+
+  const actions = document.createElement('div');
+  actions.className = 'nr-dialog-actions';
+  const cancelButton = document.createElement('button');
+  cancelButton.type = 'button';
+  cancelButton.className = 'btn btn-ghost nr-dialog-cancel';
+  cancelButton.textContent = cancelLabel;
+  const confirmButton = document.createElement('button');
+  confirmButton.type = 'button';
+  confirmButton.className = 'btn nr-dialog-confirm nr-dialog-confirm-neutral';
+  confirmButton.textContent = confirmLabel;
+  actions.append(cancelButton, confirmButton);
+  dialog.append(actions);
+  backdrop.append(dialog);
+
+  document.documentElement.style.overflow = 'hidden';
+  document.documentElement.classList.add('modal-open');
+  document.body.style.position = 'fixed';
+  document.body.style.top = `-${scrollY}px`;
+  document.body.style.width = '100%';
+  document.body.style.overflow = 'hidden';
+  backdrop.addEventListener('touchmove', event => { if (!event.target?.closest?.('.nr-dialog')) event.preventDefault(); }, { passive: false });
+  backdrop.addEventListener('wheel', event => { if (!event.target?.closest?.('.nr-dialog')) event.preventDefault(); }, { passive: false });
+  appSurface?.setAttribute('aria-hidden', 'true');
+  document.body.append(backdrop);
+
+  let settle;
+  const promise = new Promise(resolve => { settle = resolve; });
+  let closed = false;
+  const cleanup = result => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKeyDown, true);
+    backdrop.removeEventListener('click', onBackdropClick);
+    cancelButton.removeEventListener('click', onCancel);
+    confirmButton.removeEventListener('click', onConfirm);
+    backdrop.remove();
+    document.documentElement.classList.remove('modal-open');
+    document.documentElement.style.overflow = previousHtmlOverflow;
+    document.body.style.overflow = previousOverflow;
+    document.body.style.position = previousPosition;
+    document.body.style.top = previousTop;
+    document.body.style.width = previousWidth;
+    window.scrollTo({ left: 0, top: scrollY, behavior: 'instant' });
+    if (appSurface) {
+      if (previousAriaHidden === null) appSurface.removeAttribute('aria-hidden');
+      else appSurface.setAttribute('aria-hidden', previousAriaHidden);
+    }
+    activeConfirmDialog = null;
+    if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') {
+      previousFocus.focus({ preventScroll: true });
+    }
+    settle(result);
+  };
+  const onCancel = () => cleanup(null);
+  const onConfirm = () => cleanup(String(input.value || '').replace(/\s+/g, ' ').trim().slice(0, input.maxLength));
+  const onBackdropClick = event => { if (event.target === backdrop) cleanup(null); };
+  const onKeyDown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cleanup(null);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...dialog.querySelectorAll('textarea:not([disabled]),button:not([disabled])')];
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  cancelButton.addEventListener('click', onCancel);
+  confirmButton.addEventListener('click', onConfirm);
+  backdrop.addEventListener('click', onBackdropClick);
+  document.addEventListener('keydown', onKeyDown, true);
+  activeConfirmDialog = { promise, close: cleanup };
+  input.focus({ preventScroll: true });
   return promise;
 }
 

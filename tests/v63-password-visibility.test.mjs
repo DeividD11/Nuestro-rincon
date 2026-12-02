@@ -33,16 +33,18 @@ test('cada campo de contraseña de acceso, recuperación y configuración tiene 
   const controls = [...allMarkup.matchAll(/data-action="toggle-password-visibility"/g)];
   assert.equal(passwordInputs.length, 12, 'todos los campos conocidos de contraseña deben quedar cubiertos');
   assert.equal(controls.length, passwordInputs.length, 'cada campo debe tener exactamente un botón');
+  const normalizedMarkup = allMarkup.replace(/>\s+</g, '><');
   for (const match of passwordInputs) {
     const inputMarkup = match[0];
     const id = inputMarkup.match(/\bid="([^"]+)"/)?.[1];
     assert.ok(id, 'cada input de contraseña debe conservar su id');
     const wrapper = `<span class="password-input-wrap">${inputMarkup}<button class="password-visibility-toggle"`;
-    const start = allMarkup.indexOf(wrapper);
-    assert.notEqual(start, -1, `El campo ${id} debe estar dentro de su wrapper y tener un botón`);
-    const control = allMarkup.slice(start, start + wrapper.length + 240);
-    assert.ok(control.includes(`aria-controls="${id}"`), `El botón debe controlar el campo ${id}`);
+    const start = normalizedMarkup.indexOf(wrapper);
+    assert.notEqual(start, -1, `El campo ${id} debe estar dentro de su wrapper`);
+    const buttonMarkup = normalizedMarkup.slice(start, start + 700);
+    assert.ok(buttonMarkup.includes(`aria-controls="${id}"`), `El botón debe controlar ${id}`);
   }
+
 });
 
 test('el botón se genera con nombre accesible, relación de control y estado inicial oculto', () => {

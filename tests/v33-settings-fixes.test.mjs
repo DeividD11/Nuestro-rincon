@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { prepareImageFile } from '../assets/js/services/image-processing.js';
+import { renderSettings } from '../assets/js/views/settings-view.js';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 
@@ -17,19 +18,33 @@ test('el selector de avatar tiene un solo control visible y conserva un input ac
 test('el avatar muestra una vista previa local antes de iniciar la subida y mantiene la imagen persistida', async () => {
   const view = await read('../assets/js/views/settings-view.js');
   const controller = await read('../assets/js/controllers/settings-controller.js');
+  const avatarService = await read('../assets/js/services/profile-avatar-service.js');
   assert.match(view, /state\.profile\?\.previewUrl\s*\|\|\s*avatarUrl/);
   assert.match(view, /class="profile-avatar-preview \$\{avatarPreviewUrl/);
-  assert.match(view, /alt="" loading="eager" decoding="async" fetchpriority="high"/);
+  assert.match(view, /alt=""[\s\S]*?width="256"[\s\S]*?height="256"[\s\S]*?loading="eager"[\s\S]*?decoding="async"[\s\S]*?fetchpriority="high"/);
   assert.doesNotMatch(view, /alt="Avatar de/);
   assert.match(controller, /URL\.createObjectURL\(file\)/);
   assert.match(controller, /this\.updateAvatarPreview\(previewUrl/);
-  assert.match(controller, /this\.repository\.setAvatar\(media\.path\)/);
+  assert.match(controller, /await saveProfileAvatar\(this\.repository, file, \{ signal \}\)/);
+  assert.match(avatarService, /repository\.setAvatar\(media\.path, \{ signal \}\)/);
 });
 
 test('la revocación masiva está en el extremo derecho del encabezado de sesiones', async () => {
   const view = await read('../assets/js/views/settings-view.js');
   const css = await read('../assets/css/app.css');
-  assert.match(view, /setting-card-heading sessions-card-heading[\s\S]*?data-action="revoke-other-sessions"[\s\S]*?sessions-card-body/);
+  const markup = renderSettings({ avatarNodeCache: { hasSettingsPreview: () => false } }, {
+    settings: {}, pushNotifications: {},
+    sessions: [
+      { id: 'current', isCurrent: true, device_label: 'Este dispositivo' },
+      { id: 'other', isCurrent: false, device_label: 'Otro dispositivo' }
+    ],
+    user: { username: 'persona' }, profile: null
+  });
+  const sessionsHeading = markup.match(/<div class=\"setting-card-heading sessions-card-heading\">([\s\S]*?)<\/div>\s*<div class=\"sessions-card-body\">/);
+  assert.ok(sessionsHeading, 'el encabezado conserva la clase que posiciona el control de revocación');
+  assert.match(sessionsHeading[1], /data-action=\"revoke-other-sessions\"/);
+  assert.match(markup, /<div class=\"sessions-card-body\">/);
+  assert.match(view, /renderSettingHeading\('▣'[\s\S]*?revokeOtherSessions, '', 'sessions-card-heading'\)/);
   assert.match(css, /\.revoke-other-sessions\{[^}]*margin:0 0 0 auto!important/);
 });
 

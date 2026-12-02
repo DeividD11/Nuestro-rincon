@@ -1,8 +1,10 @@
 import { showToast, showConfirmDialog, beginActionToast } from '../utils/dom.js';
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { togglePasswordVisibilityForControl } from '../utils/password-visibility.js';
+import { openNotificationAndMarkRead } from './notification-actions.js';
 
 export async function handleClick(event) {
+if (this._bulkDiscardingDrafts) return;
 const routeTarget = event.target.closest('[data-route]');
 if (routeTarget) {
   event.preventDefault();
@@ -156,6 +158,14 @@ try {
       await this.openLetter(targetId, true, inThread || this.letterSummary(targetId));
       break;
     }
+    case 'open-notification': {
+      const notificationId = actionTarget.dataset.notificationId;
+      const letterId = actionTarget.dataset.letterId;
+      // La notificación y el recibo de lectura de la carta son estados
+      // independientes. Persistimos el primero en paralelo con la navegación.
+      await openNotificationAndMarkRead(this, notificationId, letterId);
+      break;
+    }
     case 'retry-route': await this.openRoute(this.state.route, false); break;
     case 'retry-letter': await this.openLetter(this.state.selectedLetter?.letter?.id, false, this.state.selectedLetter?.letter); break;
     case 'back-to-list': await this.navigateBack(this.previousListRoute || 'inbox'); break;
@@ -178,6 +188,17 @@ try {
     case 'edit-draft': await this.editDraft(actionTarget.dataset.letterId); break;
     case 'edit-local-draft': await this.editLocalDraft(actionTarget.dataset.localDraftKey); break;
     case 'discard-local-draft': await this.discardLocalDraft(actionTarget.dataset.localDraftKey, actionTarget.dataset.letterId || ''); break;
+    case 'delete-all-drafts': {
+      if (this._bulkDiscardingDrafts) break;
+      const approved = await showConfirmDialog({
+        tone: 'warning', title: 'Descartar todos los borradores',
+        message: 'Los borradores guardados en tu cuenta se moverán a Papelera, donde podrás recuperarlos. Las respuestas y borradores que solo existan en este dispositivo se eliminarán de este dispositivo.',
+        detail: 'No se eliminará definitivamente ninguna carta. Las ediciones temporales de cartas ya enviadas no se modificarán. Por seguridad, una operación admite hasta 800 borradores remotos; si hay más, no se moverá ninguno.',
+        confirmLabel: 'Descartar todos', cancelLabel: 'Conservar borradores'
+      });
+      if (approved) await this.discardAllDrafts();
+      break;
+    }
     case 'delete-all-trash': {
       const approved = await showConfirmDialog({
         tone: 'danger', title: 'Eliminar todo de la Papelera',
@@ -295,6 +316,8 @@ try {
     }
     case 'restore-letter': {
       if (this._bulkPurgingTrash) break;
+      const letterId = String(actionTarget.dataset.letterId || '');
+      if (!letterId) break;
       const before = this.snapshotLetterState();
       this.state.letters = (this.state.letters || []).filter(item => String(item.id) !== letterId);
       if (this.state.selectedLetter?.letter?.id === letterId) this.state.selectedLetter = null;
@@ -371,7 +394,7 @@ try {
       break;
     }
     case 'print-letter': await this.saveLetterAsPdf(); break;
-    case 'read-notification': await this.repository.markNotificationRead(actionTarget.dataset.notificationId); this.invalidateRouteCache(); await this.openRoute('notifications', false); break;
+    case 'read-notification': await this.markNotificationRead(actionTarget.dataset.notificationId); break;
     case 'revoke-other-sessions': {
       const otherCount = (this.state.sessions || []).filter(item => !item.isCurrent).length;
       const approved = await showConfirmDialog({

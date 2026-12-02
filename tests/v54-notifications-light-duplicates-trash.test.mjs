@@ -93,7 +93,7 @@ test('las imágenes de cartas y notificaciones cargan en segundo plano mediante 
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   const edge = await read('../supabase/functions/letters-api/index.ts');
   assert.match(events, /\.letter-stamp\[data-letter-id\]\[data-image-path\]/);
-  assert.match(events, /repository\.signLetterThumbnail\(payload\)/);
+  assert.match(events, /repository\.signLetterThumbnail\(payload, options\)/);
   assert.match(edge, /firstImagePath: validImagePath \? path : null/);
   assert.match(edge, /select: 'id,title,body,sender_id,reply_to_letter_id'/);
 });

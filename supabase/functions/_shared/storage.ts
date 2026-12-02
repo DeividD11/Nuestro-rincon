@@ -1,31 +1,38 @@
 const BUCKET = 'private-media';
 const BUCKET_LIMIT_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MEDIA_MIME = ['image/jpeg', 'image/png', 'image/webp'];
+const PRIVATE_SIGNED_URL_MAX_SECONDS = 60 * 60;
+const PRIVATE_SIGNED_URL_DEFAULT_SECONDS = PRIVATE_SIGNED_URL_MAX_SECONDS;
 
 // Se memoriza por instancia si el proyecto permite transformaciones de imagen.
 // En planes/proyectos sin esta función se usa la URL privada original.
 let privateImageTransformsAvailable: boolean | null = null;
 
-type PrivateSignedUrlCacheEntry = { url: string; expiresAt: number };
+type PrivateSignedUrlCacheEntry = { url: string; expiresAt: number; reuseUntil: number };
 const privateSignedUrlCache = new Map<string, PrivateSignedUrlCacheEntry>();
 const privateSignedUrlPending = new Map<string, Promise<string>>();
 
-function cachedPrivateUrl(key: string): string | null {
+function cachedPrivateUrl(key: string): PrivateSignedUrlCacheEntry | null {
   const entry = privateSignedUrlCache.get(key);
   if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
+  if (entry.expiresAt <= Date.now() || entry.reuseUntil <= Date.now()) {
     privateSignedUrlCache.delete(key);
     return null;
   }
   // LRU sencillo: las firmas más utilizadas permanecen al final del Map.
   privateSignedUrlCache.delete(key);
   privateSignedUrlCache.set(key, entry);
-  return entry.url;
+  return entry;
 }
 
 function rememberPrivateUrl(key: string, url: string, expiresIn: number): string {
-  const lifetime = Math.max(30, Math.min(expiresIn - 120, 22 * 60 * 60)) * 1000;
-  privateSignedUrlCache.set(key, { url, expiresAt: Date.now() + lifetime });
+  const now = Date.now();
+  const reuseLifetime = Math.max(30, Math.min(expiresIn - 120, 50 * 60)) * 1000;
+  privateSignedUrlCache.set(key, {
+    url,
+    expiresAt: now + Math.max(0, expiresIn - 60) * 1000,
+    reuseUntil: now + reuseLifetime
+  });
   for (const [entryKey, entry] of privateSignedUrlCache) {
     if (entry.expiresAt <= Date.now()) privateSignedUrlCache.delete(entryKey);
     if (privateSignedUrlCache.size <= 2048) break;
@@ -185,16 +192,16 @@ type PrivateImageTransform = Readonly<{
 
 export async function createPrivateReadUrl(
   path: string,
-  expiresIn = 86400,
+  expiresIn = PRIVATE_SIGNED_URL_DEFAULT_SECONDS,
   transform?: PrivateImageTransform
 ): Promise<string> {
-  const duration = Math.min(86400, Math.max(60, Math.trunc(expiresIn)));
+  const duration = Math.min(PRIVATE_SIGNED_URL_MAX_SECONDS, Math.max(60, Math.trunc(expiresIn)));
   const transformKey = transform
     ? `${transform.width}x${transform.height}:${transform.resize}:${transform.quality}`
     : 'original';
   const cacheKey = `${path}|${duration}|${transformKey}`;
   const cached = cachedPrivateUrl(cacheKey);
-  if (cached) return cached;
+  if (cached) return cached.url;
   const pending = privateSignedUrlPending.get(cacheKey);
   if (pending) return pending;
   const request = (async () => {
@@ -219,7 +226,7 @@ export async function createPrivateReadUrl(
  * Firma un avatar pequeño y cuadrado para la interfaz. El original privado
  * permanece intacto y se usa automáticamente cuando no hay transformaciones.
  */
-export async function createPrivateAvatarUrl(path: string, expiresIn = 86400): Promise<string> {
+export async function createPrivateAvatarUrl(path: string, expiresIn = PRIVATE_SIGNED_URL_DEFAULT_SECONDS): Promise<string> {
   if (privateImageTransformsAvailable === false) return createPrivateReadUrl(path, expiresIn);
   try {
     const optimized = await createPrivateReadUrl(path, expiresIn, {
@@ -237,12 +244,26 @@ export async function createPrivateAvatarUrl(path: string, expiresIn = 86400): P
   }
 }
 
+/** Devuelve también la expiración real del token, incluso si se reutilizó una firma cacheada. */
+export async function createPrivateAvatarUrlWithExpiry(
+  path: string,
+  expiresIn = PRIVATE_SIGNED_URL_DEFAULT_SECONDS
+): Promise<{ url: string; expiresAt: string }> {
+  const url = await createPrivateAvatarUrl(path, expiresIn);
+  const duration = Math.min(PRIVATE_SIGNED_URL_MAX_SECONDS, Math.max(60, Math.trunc(expiresIn)));
+  const transformKey = privateImageTransformsAvailable === true
+    ? '256x256:cover:78'
+    : 'original';
+  const entry = privateSignedUrlCache.get(`${path}|${duration}|${transformKey}`);
+  const expiresAt = entry?.expiresAt ?? Date.now() + duration * 1000;
+  return { url, expiresAt: new Date(expiresAt).toISOString() };
+}
+
 /**
  * Firma una miniatura privada cuadrada y pequeña para letter-stamp. Si Storage
- * no tiene habilitadas las transformaciones (p. ej. plan sin esa función),
- * recuerda ese estado en la instancia y usa la URL privada original.
+ * no tiene habilitadas las transformaciones, usa la URL privada original.
  */
-export async function createPrivateThumbnailUrl(path: string, expiresIn = 86400): Promise<string> {
+export async function createPrivateThumbnailUrl(path: string, expiresIn = PRIVATE_SIGNED_URL_DEFAULT_SECONDS): Promise<string> {
   if (privateImageTransformsAvailable === false) return createPrivateReadUrl(path, expiresIn);
   try {
     const optimized = await createPrivateReadUrl(path, expiresIn, {
@@ -266,7 +287,7 @@ export async function createPrivateThumbnailUrl(path: string, expiresIn = 86400)
  * Si el proyecto no ofrece transformaciones, conserva el acceso privado y
  * recurre al archivo original sin interrumpir la lectura.
  */
-export async function createPrivateDisplayUrl(path: string, expiresIn = 86400): Promise<string> {
+export async function createPrivateDisplayUrl(path: string, expiresIn = PRIVATE_SIGNED_URL_DEFAULT_SECONDS): Promise<string> {
   if (privateImageTransformsAvailable === false) return createPrivateReadUrl(path, expiresIn);
   try {
     const optimized = await createPrivateReadUrl(path, expiresIn, {

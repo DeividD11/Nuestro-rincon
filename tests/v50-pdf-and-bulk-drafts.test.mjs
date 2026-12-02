@@ -46,27 +46,38 @@ test('los borradores locales cuentan con una acción de descarte accesible', asy
   assert.match(draft, /draftSyncQueue\.enqueue\(this\.draftSyncQueueKey\(\)/);
 });
 
-test('la acción masiva está en Papelera y procesa todas sus páginas sin afectar Borradores', async () => {
+test('las acciones masivas de Borradores y Papelera permanecen separadas', async () => {
   const view = await read('../assets/js/views/correspondence-view.js');
   const clicks = await read('../assets/js/controllers/app-click-handler.js');
   const draft = await read('../assets/js/controllers/draft-controller.js');
-  assert.match(view, /state\.route === 'trash'[\s\S]*?data-action=\"delete-all-trash\"/);
-  assert.match(view, /: '<button class=\"btn btn-primary\" data-route=\"write\">/);
-  assert.doesNotMatch(view, /data-action=\"delete-all-drafts\"/);
+  assert.match(view, /data-action=\"delete-all-trash\"/);
+  assert.match(view, /data-action=\"delete-all-drafts\"/);
+  assert.match(view, /state\.draftBulkActionPending/);
   assert.match(clicks, /case 'delete-all-trash'/);
+  assert.match(clicks, /case 'delete-all-drafts'/);
   assert.match(clicks, /title: 'Eliminar todo de la Papelera'/);
+  assert.match(clicks, /title: 'Descartar todos los borradores'/);
   assert.match(clicks, /if \(this\._bulkPurgingTrash\) break;/);
+  assert.match(clicks, /if \(this\._bulkDiscardingDrafts\) break;/);
   assert.match(draft, /async deleteAllTrash\(\)/);
   assert.match(draft, /repository\.list\('trash', '', cursor, 100\)/);
   assert.match(draft, /repository\.purgeMany\(batch\)/);
   assert.match(draft, /pending_other_participant/);
   assert.match(draft, /already_confirmed_waiting/);
-  assert.doesNotMatch(draft.slice(draft.indexOf('async deleteAllTrash'), draft.indexOf('async discardLetter')), /repository\.list\('drafts'/);
+  const trashBulk = draft.slice(draft.indexOf('async deleteAllTrash'), draft.indexOf('async discardAllDrafts'));
+  const draftsBulk = draft.slice(draft.indexOf('async discardAllDrafts'), draft.indexOf('async discardDuplicateDrafts'));
+  assert.doesNotMatch(trashBulk, /repository\.list\('drafts'/);
+  assert.match(draftsBulk, /repository\.list\('drafts', '', cursor, 100, \{ signal: operation\?\.signal \}\)/);
+  assert.match(draftsBulk, /moveDraftsToTrashInBatches\(this\.repository, remoteIds/);
+  assert.doesNotMatch(draftsBulk, /repository\.purgeMany\(batch\)/);
+  assert.match(draftsBulk, /remoteById\.size > 800/);
+  assert.match(draftsBulk, /deleteLocalDraftsStrict\(safeLocalKeys\)/);
+  assert.match(draftsBulk, /editingSent !== true/);
 });
 
 test('el vaciado masivo conserva en Papelera los elementos cuya purga no fue confirmada', async () => {
   const draft = await read('../assets/js/controllers/draft-controller.js');
-  const bulk = draft.slice(draft.indexOf('async deleteAllTrash'), draft.indexOf('async discardLetter'));
+  const bulk = draft.slice(draft.indexOf('async deleteAllTrash'), draft.indexOf('async discardAllDrafts'));
   assert.match(bulk, /failedIds\.add\(id\)/);
   assert.match(bulk, /pendingIds\.add\(id\)/);
   assert.match(bulk, /this\.state\.letters = \(this\.state\.letters \|\| \[\]\)\.filter\(row => String\(row\.id\) !== id\)/);

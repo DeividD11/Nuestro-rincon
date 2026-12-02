@@ -1,10 +1,46 @@
-## Release v49 — retirada de cartas, purga del autor e imágenes (27 de noviembre de 2026, Colombia)
+# Estado remoto vigente — corte 2026-12-02 UTC / 2026-12-01 America/Bogota
 
-**Estado remoto después del release:** proyecto `tiqbmuubpbmxqvtkcdhq`, `ACTIVE_HEALTHY`, PostgreSQL 17.11. `auth-api` continúa en v11 ACTIVE, sin cambios. `letters-api` está en **v13 ACTIVE**, `verify_jwt=false` (la sesión opaca se valida dentro de la función). El ledger remoto contiene 26 entradas; la migración `withdraw_sent_letters_and_owner_purge` fue registrada por Supabase con versión `20261128031503`. El archivo local correspondiente se conserva como `20261128030000_withdraw_sent_letters_and_owner_purge.sql`; **no debe volver a ejecutarse**, porque el timestamp que asignó Supabase en el ledger no coincide con el timestamp del archivo local.
+> **Fuente única del estado remoto actual.** Este bloque es la referencia canónica para el estado del proyecto, despliegues, transporte, migraciones aplicadas y reconciliación con el ZIP. Los informes y runbooks deben enlazar aquí en lugar de mantener copias de estos valores. El contenido posterior a “Archivo histórico de snapshots” es histórico y no representa el estado vigente.
 
-La nueva RPC `withdraw_sent_letter_to_draft(uuid,uuid)` existe. Se comprobó que solo `service_role` puede ejecutarla; `anon` y `authenticated` no tienen `EXECUTE`. La RPC de purga y las RPC de procesamiento de la cola de limpieza conservan el mismo aislamiento. La función v13 incluye `letter:edit`, `media:sign-letter-thumbnail`, las reglas de edición de medios privados del remitente y el procesamiento acotado de Storage cleanup tras edición/purga. `auth-api` no se desplegó ni modificó.
+Proyecto `tiqbmuubpbmxqvtkcdhq`: `ACTIVE_HEALTHY`, PostgreSQL 17.11, región `us-west-2`. `verify_jwt=false` en las funciones es intencional: el producto valida sus propias sesiones opacas en el backend y no usa Supabase Auth.
 
-La migración reemplazó funciones y grants; no ejecutó DML sobre cartas, respuestas, usuarios ni objetos privados. No se lanzaron operaciones de purga sobre datos reales. Las pruebas con las dos sesiones reales deben realizarse desde la aplicación. El inventario local v49 contiene 31 archivos SQL: 17 timestamps comunes al corte remoto del 24 de noviembre, tres archivos legacy/no canónicos y diez archivos locales propuestos; uno de esos diez se aplicó con la versión de ledger indicada y nueve propuestas diferentes siguen requiriendo reconciliación individual. No ejecutes `supabase db push`, `db reset` ni `migration repair` para resolver esa deriva. El archivo adicional `20261125010000_private_media_cleanup_queue.sql` no tiene una entrada con su timestamp en el ledger. Sin embargo, se verificó en remoto que existen la tabla `private_media_cleanup_jobs`, las RPC `claim_private_media_cleanup_jobs` y `finish_private_media_cleanup_job`, y los triggers de captura de medios en `letters` y `letter_versions`. No reapliques el archivo local; compara su definición con el esquema remoto antes de reconciliar historial.
+## Estado de componentes
+
+| Elemento | Estado al corte | Clasificación |
+|---|---|---|
+| `auth-api` v11 | `ACTIVE` | **Activo en producción** |
+| `letters-api` v18 | `ACTIVE` | **Activo en producción** |
+| `media-cleanup-worker` | Incluido en el ZIP; no desplegado | **Incluido en el paquete / pendiente de despliegue** |
+| `pg_cron` y limpieza diaria | No instalado / no programada | **Pendiente de activación** |
+| Web Push | Código/rutas preparados; no hay envío externo habilitado ni secretos VAPID activos en producción | **Preparado localmente / no activo en producción** |
+| Broadcast de notificaciones | `letters-api` remoto v18 conserva Broadcast público | **Activo en producción** |
+| Sondeo adaptativo autenticado | Implementación local incluida en el ZIP; requiere publicación coordinada de frontend y `letters-api` | **Candidato local / pendiente de despliegue** |
+| URL firmada de lectura | Producción mantiene vigencia de hasta 24 horas; el candidato local propone una hora | **Producción activa / candidato local pendiente** |
+| Códigos de respaldo | Producción usa un código individual de un solo uso; el paquete de diez códigos no está activado en el backend remoto | **Capacidad individual activa / paquete ampliado candidato local** |
+
+El worker de limpieza requiere secretos específicos, publicación coordinada y una prueba con objetos sintéticos antes de programar ejecuciones. La migración que prepara la cola y el descubrimiento no activa el worker, no configura `pg_cron` y no elimina objetos Storage. No se han eliminado objetos Storage durante la verificación documentada.
+
+## Migraciones y reconciliación
+
+El ledger remoto contiene **28 entradas**. Las dos últimas entradas son `20261202013312_harden_default_privileges_and_rls_fail_closed` y `20261202013439_prepare_private_media_cleanup_discovery_and_reference_guards`; ambas se aplicaron al proyecto principal tras ensayos transaccionales con `ROLLBACK` y se verificaron mediante SQL.
+
+El inventario local de SQL —incluidos los duplicados exactos— se mantiene exclusivamente en [`MIGRATION_RECONCILIATION_2026-12.md`](MIGRATION_RECONCILIATION_2026-12.md). La comparación remota registra **19 coincidencias exactas de versión**, ocho entradas remotas históricas sin SQL fuente en el ZIP y una diferencia de timestamp: la entrada remota `20261128031503` corresponde por contenido al archivo local `20261128030000_withdraw_sent_letters_and_owner_purge.sql`. No se deben contar los archivos SQL locales como entradas aplicadas.
+
+No se debe fabricar SQL de las fuentes históricas ausentes ni ejecutar `supabase db push`, `supabase db reset --linked` o `supabase migration repair` masivo para forzar la coincidencia. La versión local de `letters-api`, el frontend y los cambios de transporte requieren pruebas aisladas y publicación conjunta.
+
+## Seguridad, privilegios y observaciones
+
+Los privilegios por defecto del propietario `postgres` en `public` ya no otorgan privilegios de tabla/secuencia a `anon` o `authenticated`, y las funciones nuevas ya no reciben `EXECUTE` de `PUBLIC`, `anon` o `authenticated`. Los defaults explícitos de `service_role` permanecen. `public.rls_auto_enable()` vuelve a lanzar errores, y el event trigger `ensure_rls` continúa habilitado.
+
+La cola `private_media_cleanup_jobs` tiene 0 jobs pendientes, 0 en procesamiento y 4 completados. Los advisors no reportan warnings/critical de seguridad ni salud; permanecen hallazgos informativos de RLS sin políticas y de índices sin uso observado. No se eliminó ninguno.
+
+La evidencia fechada de las migraciones aplicadas está en [`PRODUCTION_REMEDIATION_2026-12-02.md`](PRODUCTION_REMEDIATION_2026-12-02.md). Los procedimientos y condiciones previas de publicación están en [`SYNC_RELEASE_RUNBOOK.md`](SYNC_RELEASE_RUNBOOK.md). El resumen versionado se encuentra en [`../REMEDIATION_README.md`](../REMEDIATION_README.md).
+
+---
+
+# Archivo histórico de snapshots — no representa el estado remoto vigente
+
+Los apartados siguientes conservan observaciones de fechas anteriores. Para el estado actual, usa la sección inicial “Estado remoto vigente — 2 de diciembre de 2026”. No tomes sus versiones ni conteos históricos como valores actuales.
 
 # Snapshot histórico de Supabase (verificación de solo lectura, 24 de noviembre de 2026)
 
@@ -83,6 +119,37 @@ Las ocho propuestas locales todavía sin entrada homónima en el ledger son `202
 La nueva función `revoke_other_app_sessions(uuid,uuid,timestamptz)` fue comprobada como `SECURITY INVOKER`, sin permiso `EXECUTE` para `anon` ni `authenticated`, y con permiso para `service_role`. La prueba de humo con UUID no existentes devolvió `0`, sin modificar sesiones reales. La función `letters-api` v9 se desplegó y el inventario de Edge Functions confirma versión ACTIVE v9; `auth-api` continúa en v11.
 
 El bucket `private-media` se gestiona exclusivamente mediante Storage API, no mediante DML sobre `storage.buckets`. La v9 verifica el bucket y lo crea o ajusta a privado, máximo 5 MiB y MIME JPEG/PNG/WebP antes de generar la URL de carga. La existencia y subida de un objeto real quedan pendientes de una prueba autenticada desde la aplicación.
+
+## Corte remoto verificado — 1 de diciembre de 2026 (America/Bogota)
+
+Este corte sustituye las cifras de las secciones históricas que siguen a continuación. La consulta fue de solo lectura y se hizo sobre `tiqbmuubpbmxqvtkcdhq`.
+
+| Elemento | Estado remoto comprobado |
+|---|---|
+| Proyecto | `ACTIVE_HEALTHY`, PostgreSQL 17.11, `us-west-2` |
+| `auth-api` | ACTIVE, v11, `verify_jwt=false` (autenticación opaca propia) |
+| `letters-api` | ACTIVE, v18, `verify_jwt=false`; todavía conserva Broadcast público hasta desplegar la remediación |
+| Ledger remoto | 26 migraciones; última `20261128031503_withdraw_sent_letters_and_owner_purge` |
+| Tablas `public` | 26; RLS habilitado en las 26; 25 sin políticas por el modelo server-only y ausencia de privilegios directos a `anon`/`authenticated` |
+| Rutinas `public` | 58; 57 `SECURITY INVOKER`, una `SECURITY DEFINER`; funciones de aplicación con `search_path` fijado |
+| Privilegios por defecto | Para objetos creados por `postgres` en `public`, anon/authenticated heredan privilegios de tablas, secuencias y funciones; es una brecha confirmada que debe cerrarse |
+| Event trigger RLS | `ensure_rls` activo, pero `rls_auto_enable()` absorbe excepciones; DDL puede continuar si falla `ENABLE ROW LEVEL SECURITY` |
+| Storage | `private-media` privado, 5 MiB, JPEG/PNG/WebP; cola de limpieza existente, sin ejecución programada ni descubrimiento de subidas nunca vinculadas |
+| Cron | `pg_cron` y `pg_net` no instalados; la rutina propuesta usa GitHub Actions y un worker Edge con secreto propio |
+| Realtime | Sin tablas de `public` en la publicación; la señalización usa Broadcast público sin RLS; el parche retira ese transporte y activa polling autenticado |
+| Política `user_sessions` | Una política JWT aislada para issuer `auth-issuer`; no se encontró función `auth-issuer` desplegada; queda preservada hasta descartar consumidores externos |
+
+### Reconciliación del ledger
+
+El ZIP contiene 31 archivos SQL locales y el remoto registra 26 versiones. Solo 17 timestamps coinciden exactamente. Ocho versiones históricas remotas no tienen SQL equivalente dentro del ZIP (`20261115071151`, `20261115071601`, `20261115071646`, `20261115071754`, `20261115072054`, `20261115072214`, `20261115072253`, `20261115072415`). La entrada remota `20261128031503` corresponde por contenido a `20261128030000_withdraw_sent_letters_and_owner_purge.sql`, pero el timestamp no coincide.
+
+Hay 14 versiones locales que no coinciden exactamente con el ledger: incluyen los pares duplicados `lock_down_direct_data_api` y `self_service_accounts_and_email_recovery`, migraciones históricas adicionales y `20261125010000_private_media_cleanup_queue.sql`, cuyos objetos sí existen en remoto. El ZIP no contiene el origen histórico de ocho migraciones remotas: no es correcto inventar esos archivos a partir del esquema actual. No ejecutar `db push`, `db reset --linked` ni `migration repair` masivo. La reconstrucción de línea base requiere exportar el esquema remoto, reconciliar cada migración por diff y probar un rebuild desde base vacía en entorno aislado.
+
+### Versión del paquete de remediación
+
+Los cambios preparados en este paquete son candidatos locales; no constan como aplicados en el ledger remoto ni desplegados. La rama de validación no se creó porque Supabase cotizó un coste de USD 0.01344 por hora y requiere aprobación explícita.
+
+---
 
 ## Proyecto
 > **Estado remoto:** usa la actualización remota v35 al inicio de este documento. Las secciones posteriores son antecedentes históricos y sus cifras ya no describen el estado vigente.

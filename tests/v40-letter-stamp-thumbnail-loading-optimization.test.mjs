@@ -22,18 +22,20 @@ test('las miniaturas privadas usan transformaciones pequeñas con degradación s
   const api = await read('../supabase/functions/letters-api/index.ts');
   const repo = await read('../assets/js/repositories/letter-repository.js');
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
+  const urlPolicy = await read('../assets/js/utils/dom.js');
   assert.match(storage, /width: 96, height: 96, resize: 'cover', quality: 72/);
   assert.match(storage, /MEDIA_IMAGE_TRANSFORM_UNAVAILABLE/);
   assert.match(storage, /privateImageTransformsAvailable = false/);
   assert.match(storage, /return createPrivateReadUrl\(path, expiresIn\)/);
-  assert.match(api, /createPrivateThumbnailUrl\(path, 86400\)/);
+  assert.match(api, /createPrivateThumbnailUrl\(path, 3600\)/);
   assert.match(api, /case 'media:sign-letter-thumbnail':/);
   assert.match(api, /const letter = await checkedLetter\(String\(body\.letterId \\|\| ''\), userId\)/);
-  assert.match(api, /body\.optimized === false[\s\S]*createPrivateReadUrl\(path, 86400\)/);
-  assert.match(repo, /signLetterThumbnail\(data\) \{ return this\.api\.letters\('media:sign-letter-thumbnail', data\); \}/);
-  assert.match(events, /this\.repository\.signLetterThumbnail\(payload\)/);
-  assert.match(events, /this\.repository\.signLetterImage\(payload\)/);
-  assert.match(events, /storage\/v1\/render\/image\/sign\/private-media/);
+  assert.match(api, /body\.optimized === false[\s\S]*createPrivateReadUrl\(path, 3600\)/);
+  assert.match(repo, /signLetterThumbnail\(data, options = \{\}\) \{ return this\.api\.letters\('media:sign-letter-thumbnail', data, options\); \}/);
+  assert.match(events, /this\.repository\.signLetterThumbnail\(payload, options\)/);
+  assert.match(events, /this\.repository\.signLetterImage\(payload, options\)/);
+  assert.match(events, /isPrivateMediaTransformUrl/);
+  assert.match(urlPolicy, /storage\/v1\/render\/image\/sign\/private-media/);
 });
 
 test('el sello solo termina el estado de carga después de decodificar la miniatura', async () => {

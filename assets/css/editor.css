@@ -1,18 +1,23 @@
-/* Distribución del pie del editor; se mantiene dentro de .editor-shell. */
+/* Propietario único de .editor-footer. Breakpoints locales: 1200 px y 720 px. */
 .editor-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
-  gap: 12px 24px;
+  gap: var(--space-3) var(--space-5);
   width: 100%;
   max-width: 100%;
   min-width: 0;
   clear: both;
   position: relative;
   isolation: isolate;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin-top: 18px;
 }
 .editor-footer > small {
   display: block;
+  color: var(--muted);
+  font-size: 11px;
   min-width: 0;
   max-width: 58ch;
   line-height: 1.6;
@@ -24,7 +29,7 @@
   justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
 }
@@ -36,8 +41,9 @@
   .editor-footer .btn-group .btn { flex: 1 1 220px; }
 }
 @media (max-width: 720px) {
-  .editor-footer { grid-template-columns: minmax(0, 1fr); }
-  .editor-footer .btn-group { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .editor-footer .btn-group .btn { width: 100%; }
+  .editor-footer { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 11px; }
+  .editor-footer .btn-group { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
+  .editor-footer .btn-group .btn,
+  .editor-footer > .btn { width: 100%; }
 }
 

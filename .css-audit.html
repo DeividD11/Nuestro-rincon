@@ -1,0 +1,32 @@
+<!doctype html><html lang="es" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CSS fixture</title>
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/app-components.css">
+<link rel="stylesheet" href="assets/css/app-auth.css">
+<link rel="stylesheet" href="assets/css/editor.css">
+<link rel="stylesheet" href="assets/css/dialogs.css">
+<link rel="stylesheet" href="assets/css/security-panels.css">
+<link rel="stylesheet" href="assets/css/correspondence.css">
+<link rel="stylesheet" href="assets/css/accessibility.css">
+<link rel="stylesheet" href="assets/css/recovery.css">
+<link rel="stylesheet" href="assets/css/theme-transition.css">
+<link rel="stylesheet" href="assets/css/theme-light-polish.css">
+<link rel="stylesheet" href="assets/css/password-visibility.css">
+<link rel="stylesheet" href="assets/css/ux-performance.css">
+<style>body{padding:12px}.fixture{margin:12px;padding:12px;background:#fff;border:1px solid #ccc}.profile-avatar-controls{display:flex;gap:8px}.profile-avatar-input{position:absolute}</style>
+</head><body>
+<div class="field fixture"><label>Field</label><input id="field" placeholder="Placeholder field"></div>
+<div class="setting-card fixture"><div class="field"><label>Setting</label><input id="setting" placeholder="Placeholder setting"></div></div>
+<div class="search-row fixture"><input id="search" placeholder="Placeholder search"></div>
+<div class="editor-shell fixture"><input class="editor-input" id="editor" placeholder="Placeholder editor"></div>
+<div class="nr-dialog fixture"><textarea class="nr-dialog-input" id="dialog" placeholder="Placeholder dialog"></textarea></div>
+<div class="editor-writing-surface fixture"><div class="letter-editor" id="letter" contenteditable="true" data-placeholder="Placeholder carta"></div></div>
+<div class="profile-avatar-controls fixture"><input class="profile-avatar-input visually-hidden" id="profile-avatar-input" type="file"><label for="profile-avatar-input">Subir avatar</label></div>
+<div class="fixture"><button class="tool-btn" id="tool">Tool</button><button class="image-tool-btn" id="image-tool">Image</button></div>
+<pre id="out"></pre>
+<script>
+const ids=['field','setting','search','editor','dialog','letter'];
+function get(id){const e=document.getElementById(id);const s=getComputedStyle(e);const p=getComputedStyle(e,'::placeholder');const bef=getComputedStyle(e,'::before');return {id,bg:s.backgroundColor,color:s.color,ph:p.color,opacity:p.opacity,letterBefore:bef.color,letterBeforeOpacity:bef.opacity,outline:s.outline,boxShadow:s.boxShadow};}
+const rows=ids.map(get);
+document.getElementById('out').textContent=JSON.stringify({theme:document.documentElement.dataset.theme,rows},null,2);
+</script>
+</body></html>

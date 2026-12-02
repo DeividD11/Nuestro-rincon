@@ -18,15 +18,18 @@ function uploadError(status) {
 
 /**
  * Sube un Blob a una URL temporal firmada por letters-api.
- * Nunca envía cookies ni credenciales de la sesión a Storage: el token firmado
- * es la única autorización para esta operación.
+ * @param {string} uploadUrl URL firmada de un solo uso/alcance.
+ * @param {Blob} blob Imagen validada y procesada.
+ * @param {{signal?:AbortSignal,timeoutMs?:number}} options
+ * @returns {Promise<{status:number}>} Estado HTTP confirmado por Storage.
  */
-export async function uploadPrivateMedia(uploadUrl, blob) {
+export async function uploadPrivateMedia(uploadUrl, blob, options = {}) {
   if (!(blob instanceof Blob) || !blob.size || !/^image\/(?:jpeg|png|webp)$/i.test(blob.type)) {
     const error = new Error('La imagen preparada no tiene un formato válido. Selecciona otra imagen JPEG, PNG o WebP.');
     error.code = 'MEDIA_UPLOAD_FILE_INVALID';
     throw error;
   }
+  if (options.signal?.aborted) throw Object.assign(new Error('La carga de imagen fue cancelada.'), { code: 'MEDIA_UPLOAD_ABORTED' });
 
   let target;
   let expectedOrigin;
@@ -45,22 +48,46 @@ export async function uploadPrivateMedia(uploadUrl, blob) {
     throw error;
   }
 
-  let response;
+  const controller = new AbortController();
+  const timeoutMs = Math.max(1000, Number(options.timeoutMs) || 45_000);
+  let timedOut = false;
+  const forwardAbort = () => controller.abort(options.signal?.reason || 'cancelled');
+  options.signal?.addEventListener?.('abort', forwardAbort, { once: true });
+  const timeout = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort('timeout');
+  }, timeoutMs);
+
   try {
-    response = await fetch(target.href, {
+    const response = await fetch(target.href, {
       method: 'PUT',
       headers: { 'Content-Type': blob.type },
       body: blob,
       credentials: 'omit',
       cache: 'no-store',
-      redirect: 'error'
+      redirect: 'error',
+      signal: controller.signal
     });
-  } catch {
+    if (!response.ok) throw uploadError(response.status);
+    return { status: response.status };
+  } catch (cause) {
+    if (options.signal?.aborted) {
+      const error = new Error('La carga de imagen fue cancelada.');
+      error.code = 'MEDIA_UPLOAD_ABORTED';
+      throw error;
+    }
+    if (timedOut) {
+      const error = new Error('La carga de imagen tardó demasiado. Comprueba tu conexión e inténtalo de nuevo.');
+      error.code = 'MEDIA_UPLOAD_TIMEOUT';
+      throw error;
+    }
+    if (cause?.code?.startsWith?.('MEDIA_UPLOAD_HTTP_')) throw cause;
     const error = new Error('No se pudo conectar con Supabase Storage. Comprueba tu conexión e inténtalo de nuevo.');
     error.code = 'MEDIA_UPLOAD_NETWORK_ERROR';
+    error.cause = cause;
     throw error;
+  } finally {
+    globalThis.clearTimeout(timeout);
+    options.signal?.removeEventListener?.('abort', forwardAbort);
   }
-
-  if (!response.ok) throw uploadError(response.status);
-  return { status: response.status };
 }

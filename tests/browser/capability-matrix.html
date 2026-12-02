@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Browser capability matrix</title></head>
+<body>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import { uploadPrivateMedia } from '../../assets/js/services/private-media-upload.js';
+import { APP_CONFIG } from '../../assets/js/config/app-config.js';
+import { startBlobDownload } from '../../assets/js/utils/blob-download.js';
+
+const results = { userAgent: navigator.userAgent, viewport: `${innerWidth}x${innerHeight}`, checks: {} };
+async function check(name, callback) {
+  try { results.checks[name] = await callback(); }
+  catch (error) { results.checks[name] = { ok: false, error: error?.name || 'Error', code: error?.code || '' }; }
+}
+
+await check('indexedDB-read-write-delete', async () => {
+  const dbName = `nr-capability-${crypto.randomUUID()}`;
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(dbName, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('items', { keyPath: 'id' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('items', 'readwrite');
+    tx.objectStore('items').put({ id: 'one', value: 'ok' });
+    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+  });
+  const item = await new Promise((resolve, reject) => {
+    const tx = db.transaction('items', 'readonly');
+    const request = tx.objectStore('items').get('one');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  db.close();
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(dbName);
+    request.onsuccess = resolve; request.onerror = () => reject(request.error);
+  });
+  if (item?.value !== 'ok') throw new Error('INDEXEDDB_ROUNDTRIP_FAILED');
+  return { ok: true };
+});
+
+await check('web-crypto-digest-and-aes-gcm', async () => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('nuestro-rincon'));
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const source = new TextEncoder().encode('private');
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, source);
+  const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, encrypted);
+  if (new TextDecoder().decode(decrypted) !== 'private' || digest.byteLength !== 32) throw new Error('WEBCRYPTO_ROUNDTRIP_FAILED');
+  return { ok: true };
+});
+
+await check('private-media-upload-mock', async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async (url, options) => {
+    called = options.method === 'PUT' && url.startsWith(APP_CONFIG.supabaseUrl);
+    return new Response(null, { status: 200 });
+  };
+  try {
+    const path = '11111111-1111-4111-8111-111111111111/avatars/22222222-2222-4222-8222-222222222222.webp';
+    const result = await uploadPrivateMedia(
+      `${APP_CONFIG.supabaseUrl}/storage/v1/object/upload/sign/private-media/${path}?token=mock`,
+      new Blob(['image'], { type: 'image/png' }), { timeoutMs: 2000 }
+    );
+    if (!called || result.status !== 200) throw new Error('UPLOAD_CONTRACT_FAILED');
+    return { ok: true, transport: 'fetch mocked; not a real Storage write' };
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+await check('push-api-surface', async () => ({
+  ok: true,
+  supported: 'serviceWorker' in navigator && 'PushManager' in globalThis && 'Notification' in globalThis,
+  permission: 'Notification' in globalThis ? Notification.permission : 'unsupported',
+  note: 'Capability only; no permission request or real push subscription.'
+}));
+
+await check('print-api-surface', async () => ({
+  ok: true,
+  supported: typeof window.print === 'function',
+  dialogOpened: false,
+  note: 'Capability only; no print dialog is opened by the harness.'
+}));
+
+await check('blob-download-url-lifecycle', async () => {
+  let scheduled;
+  const result = startBlobDownload(new Blob(['download'], { type: 'text/plain' }), 'matrix.txt', {
+    revokeDelayMs: 1000,
+    windowRef: { setTimeout: callback => { scheduled = callback; return 1; } }
+  });
+  if (result.status !== 'started' || typeof scheduled !== 'function') throw new Error('DOWNLOAD_NOT_STARTED');
+  scheduled();
+  return { ok: true, clickDispatched: true, revokedAfterGraceCallback: true };
+});
+
+results.ok = Object.values(results.checks).every(value => value && value.ok === true);
+document.querySelector('#result').textContent = JSON.stringify(results, null, 2);
+</script>
+</body>
+</html>

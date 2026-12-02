@@ -4,6 +4,42 @@ import { readFile } from 'node:fs/promises';
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
 
+async function withEmptyLocalDraftDatabase(callback) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const database = {
+    transaction() {
+      return {
+        objectStore() {
+          return {
+            get() {
+              const request = {};
+              queueMicrotask(() => { request.result = undefined; request.onsuccess?.(); });
+              return request;
+            }
+          };
+        },
+        abort() {},
+        error: null
+      };
+    },
+    close() {}
+  };
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: { open() {
+      const request = {};
+      queueMicrotask(() => { request.result = database; request.onsuccess?.(); });
+      return request;
+    } }
+  });
+  try { return await callback(); }
+  finally {
+    if (previous) Object.defineProperty(globalThis, 'indexedDB', previous);
+    else delete globalThis.indexedDB;
+  }
+}
+
+
 test('guardar una respuesta como borrador conserva el cuerpo local, la separa del editor nuevo y lleva a Borradores', async () => {
   const click = await read('../assets/js/controllers/app-click-handler.js');
   const navigation = await read('../assets/js/controllers/navigation-controller.js');
@@ -18,7 +54,7 @@ test('guardar una respuesta como borrador conserva el cuerpo local, la separa de
   assert.match(navigation, /putLocalDraft\(replySnapshot\)\.then\(\(\) => this\.loadLocalReplyDrafts/);
   assert.match(navigation, /this\.localDraftKey = this\.localDraftKeyFor\(`new:\$\{crypto\.randomUUID\(\)\}`\)/);
   assert.match(navigation, /body: '',[\s\S]*?parentLetterId: null/);
-  assert.match(letter, /this\.localDraftKey = this\.localDraftKeyFor\(`reply:\$\{letterId\}:\$\{crypto\.randomUUID\(\)\}`\)/);
+  assert.match(letter, /this\.localDraftKey = this\.localDraftKeyFor\(`reply:\$\{targetId\}:\$\{crypto\.randomUUID\(\)\}`\)/);
   assert.match(view, /state\.localReplyDrafts/);
   assert.match(view, /localReplyDrafts/);
   assert.match(view, /data-action=\"edit-local-draft\"/);
@@ -69,11 +105,13 @@ test('los elementos de conversación usan extractos de texto y no despliegan los
 test('los sellos detectan la primera imagen y firman una miniatura privada al hidratar las listas', async () => {
   const view = await read('../assets/js/views/correspondence-view.js');
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
+  const urlPolicy = await read('../assets/js/utils/dom.js');
   assert.match(view, /firstImagePathFromBody\(item\?\.body/);
   assert.match(view, /data-image-path=/);
   assert.match(events, /hydrateLetterStampPreviews\(\)/);
-  assert.match(events, /signLetterThumbnail\(payload\)/);
-  assert.match(events, /private-media/);
+  assert.match(events, /signLetterThumbnail\(payload, options\)/);
+  assert.match(events, /getPrivateMediaReadUrl/);
+  assert.match(urlPolicy, /storage\/v1\/(?:object\/sign|render\/image\/sign)\/private-media/);
 });
 
 test('el cierre de sesión y la eliminación de cuenta muestran confirmación después de completar la operación', async () => {
@@ -115,8 +153,8 @@ test('el enlace de salto y los controles de descarga TXT/HTML no aparecen en la 
   const view = await read('../assets/js/views/app-view.js');
   const styles = await read('../assets/css/accessibility.css');
   const correspondence = await read('../assets/js/views/correspondence-view.js');
-  assert.doesNotMatch(view, /skip-link|Saltar al contenido principal/i);
-  assert.doesNotMatch(styles, /skip-link/);
+  assert.match(view, /<a class="skip-link" href="#main-content">Saltar al contenido principal<\/a>/);
+  assert.match(styles, /\.skip-link:focus-visible/);
   assert.doesNotMatch(correspondence, /data-action="download-(?:txt|html)"/);
   assert.match(correspondence, /data-action="print-letter"/);
 });
@@ -141,6 +179,7 @@ test('Responder siempre crea una respuesta vacía y nueva, incluso cuando la car
     const received = [];
     const controller = Object.assign(Object.create(LetterController.prototype), {
       repository: { get: async id => ({ letter: { id, title: received.length ? '' : 'Carta de prueba' } }) },
+      session: { user: { id: 'user-1' }, sessionId: 'session-1', sessionEpoch: 1 },
       state: { route: 'letter' },
       localDraftKeyFor: key => `user-1:${key}`,
       render() { received.push({ ...this.state.editor, localDraftKey: this.localDraftKey }); }
@@ -154,6 +193,28 @@ test('Responder siempre crea una respuesta vacía y nueva, incluso cuando la car
     assert.notEqual(received[0].creationRequestId, received[1].creationRequestId);
     assert.notEqual(received[0].localDraftKey, received[1].localDraftKey);
     assert.equal(globalThis.__nrLastHistoryUrl, '#/write');
+  });
+});
+
+
+test('Responder descarta el resultado si cambia la cuenta mientras carga la carta padre', async () => {
+  await withHistory(async () => {
+    let resolveGet;
+    const controller = Object.assign(Object.create(LetterController.prototype), {
+      session: { user: { id: 'user-a' }, sessionId: 'session-a', sessionEpoch: 2 },
+      repository: { get: () => new Promise(resolve => { resolveGet = resolve; }) },
+      state: { route: 'letter', editor: null },
+      localDraftKeyFor: value => `user-a:${value}`,
+      render() { this.renderCount = (this.renderCount || 0) + 1; }
+    });
+    const pending = controller.startReply('parent-a');
+    controller.session = { user: { id: 'user-b' }, sessionId: 'session-b', sessionEpoch: 1 };
+    resolveGet({ letter: { id: 'parent-a', title: 'Privada de A' } });
+    await pending;
+    assert.equal(controller.state.editor, null);
+    assert.equal(controller.localDraftKey, undefined);
+    assert.equal(controller.renderCount || 0, 0);
+    assert.equal(globalThis.__nrLastHistoryUrl, undefined);
   });
 });
 
@@ -266,7 +327,7 @@ test('el nombre de archivo también usa el fallback al recibir un valor ausente'
 });
 
 test('el remitente puede abrir una carta enviada o respuesta propia en modo de edición', async () => {
-  await withHistory(async () => {
+  await withEmptyLocalDraftDatabase(() => withHistory(async () => {
     const controller = Object.assign(Object.create(LetterController.prototype), {
       repository: { get: async id => ({ letter: {
         id, status: 'sent', sender_id: 'user-1', title: 'Carta original', body: '<p>Texto</p>',
@@ -286,16 +347,16 @@ test('el remitente puede abrir una carta enviada o respuesta propia en modo de e
     assert.equal(controller.state.editor.revision, 4);
     assert.equal(controller.didRender, true);
     assert.equal(globalThis.__nrLastHistoryUrl, '#/write');
-  });
+  }));
 });
 
 
-test('v49 las miniaturas de listas pueden liberar memoria, pero el papel conserva imágenes para evitar saltos', async () => {
+test('v49 las miniaturas liberan memoria y vuelven a firmar URLs caducadas sin restaurar enlaces antiguos', async () => {
   const events = await read('../assets/js/controllers/app-event-coordinator-controller.js');
   const css = await read('../assets/css/correspondence.css');
   assert.match(events, /letterStampPreviewObserver = new IntersectionObserver/);
-  assert.match(events, /stamp\.dataset\.suspendedSrc = source/);
-  assert.match(events, /restored\.src = suspended/);
+  assert.match(events, /50 \* 60 \* 1000/);
+  assert.doesNotMatch(events, /suspendedSrc|restored\.src = suspended/);
   const start = events.indexOf('  observeLetterBodyImages() {');
   const end = events.indexOf('\n  async drainLetterStampPreviewQueue()', start);
   const bodyObserver = events.slice(start, end);

@@ -56,3 +56,12 @@ Los campos de búsqueda de Mi buzón, Enviadas, Borradores, Favoritos, Archivo y
 La consulta usa una pausa corta de 170 ms para agrupar pulsaciones muy seguidas, y cada petición recibe un identificador incremental. Si una respuesta llega después de que el usuario ya cambió el texto o la sección, se descarta y no puede reemplazar resultados más recientes. La paginación usa el mismo término temporal.
 
 La búsqueda no se escribe en localStorage, IndexedDB, URL, historial propio ni en una clave de caché por consulta. Al activar cualquier sección se vacía el término anterior; el input declara `autocomplete=off`, desactiva autocorrección y no ofrece sugerencias de búsquedas anteriores. El servidor sigue aplicando la búsqueda de título/cuerpo sobre todas las cartas accesibles, no solamente sobre la página ya cargada.
+
+
+## Estado de remediación — 1 de diciembre de 2026
+
+No se cambia la semántica de búsqueda ni se crean índices automáticamente como parte de este parche. El patrón de subcadena puede degradarse al crecer la tabla; `pg_trgm` sigue siendo un candidato opcional y no se ha instalado. Antes de hacerlo, ejecutar el benchmark incluido con datos sintéticos de volumen representativo, consultas de 2/3/8+ caracteres, planes `EXPLAIN (ANALYZE, BUFFERS)` repetidos y medición de escritura/tamaño. Los patrones cortos pueden no beneficiarse de trigramas. Conservar índices solo tras mostrar mejora repetible; comparar además resultados de `search_semantics.test.sql`.
+
+## Decisión del paquete de remediación — diciembre de 2026
+
+No se cambia la búsqueda literal ni se aplica `pg_trgm` a producción en esta fase. El benchmark debe ejecutarse primero con volumen representativo y `EXPLAIN (ANALYZE, BUFFERS)`; el índice GIN candidato solo tiene sentido si la expresión/operador de la consulta coincide con el operador soportado por `pg_trgm` y las mediciones justifican el coste de escritura y almacenamiento. Del mismo modo, los 22 índices señalados como “no usados” no se borran: recopila estadísticas durante un periodo de carga que cubra cierres mensuales, consultas poco frecuentes y rutas de recuperación; excluye siempre índices que soporten PK, UNIQUE, FK o constraints.

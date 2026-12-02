@@ -1,11 +1,29 @@
+export function resolveTimeZone(value, fallback = 'America/Bogota') {
+  const candidate = typeof value === 'string' ? value.trim() : '';
+  if (candidate) {
+    try {
+      // Constructor valida identificadores IANA sin requerir una tabla local.
+      new Intl.DateTimeFormat('es-CO', { timeZone: candidate });
+      return candidate;
+    } catch { /* Una preferencia inválida usa el fallback estable del producto. */ }
+  }
+  try {
+    new Intl.DateTimeFormat('es-CO', { timeZone: fallback });
+    return fallback;
+  } catch {
+    return 'UTC';
+  }
+}
+
 export function formatDate(value, options = {}) {
   if (!value) return 'Sin fecha';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Sin fecha';
-  return new Intl.DateTimeFormat('es-CO', {
+  return new Intl.DateTimeFormat(options.locale || 'es-CO', {
     day: 'numeric', month: 'short', year: 'numeric',
     hour: options.time === false ? undefined : '2-digit',
-    minute: options.time === false ? undefined : '2-digit'
+    minute: options.time === false ? undefined : '2-digit',
+    timeZone: resolveTimeZone(options.timeZone, options.fallbackTimeZone || 'America/Bogota')
   }).format(date);
 }
 
