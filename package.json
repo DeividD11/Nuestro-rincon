@@ -12,11 +12,7 @@
     "test:integration": "node --test tests/integration/*.test.mjs",
     "test:e2e": "playwright test",
     "check:edge": "deno check --config=./supabase/functions/auth-api/deno.json ./supabase/functions/auth-api/index.ts && deno check --config=./supabase/functions/letters-api/deno.json ./supabase/functions/letters-api/index.ts && deno check --config=./supabase/functions/media-cleanup-worker/deno.json ./supabase/functions/media-cleanup-worker/index.ts",
-<<<<<<< HEAD
     "test:edge-unit": "deno test --config=./supabase/functions/auth-api/deno.json ./supabase/functions/_shared/core.test.ts",
-=======
-    "test:edge-unit": "deno test --config=./supabase/functions/auth-api/deno.json ./supabase/functions/_shared/core.test.ts && deno test --config=./supabase/functions/media-cleanup-worker/deno.json ./supabase/functions/media-cleanup-worker/index.test.ts",
->>>>>>> 8baf78c772e55395b1dc9334885d83a50ae102b3
     "package:zip": "node scripts/package-zip.mjs",
     "backup:db": "bash scripts/backup/create-backup.sh",
     "restore:isolated": "bash scripts/backup/restore-to-isolated.sh",
