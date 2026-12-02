@@ -256,6 +256,7 @@ export async function handleCleanupRequest(request: Request): Promise<Response> 
       }
     }
 
+    const processed = jobs.length;
     const discovered = typeof discoveredResult === 'number' && Number.isSafeInteger(discoveredResult)
       ? discoveredResult
       : 0;
