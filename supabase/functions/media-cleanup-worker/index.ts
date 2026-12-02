@@ -7,7 +7,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const OBJECT_PATH_PATTERN = /^(?:letters\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}|[0-9a-f-]{36}\/avatars\/[0-9a-f-]{36})\.(?:jpg|jpeg|png|webp)$/i;
 const REQUEST_TIMEOUT_MS = 12_000;
 const DISCOVERY_LIMIT = 500;
-const CLAIM_LIMIT = 40;
+const CLAIM_LIMIT = 12;
+const CLAIM_BATCH_SIZE = 4;
 
 export function constantTimeEqual(left: string, right: string): boolean {
   const encoder = new TextEncoder();
@@ -219,34 +220,39 @@ export async function handleCleanupRequest(request: Request): Promise<Response> 
 
     let deleted = 0;
     let retries = 0;
-    for (const candidate of jobs) {
-      const job = candidate as Partial<CleanupJob> | null;
-      const jobId = job?.id;
-      const objectPath = job?.object_path;
-      if (!isValidCleanupJobId(jobId) || !isAllowedCleanupObjectPath(objectPath)) {
-        if (isValidCleanupJobId(jobId)) {
-          try {
-            await finishJob(baseUrl, credential, jobId, false, 'MEDIA_CLEANUP_PATH_INVALID');
-          } catch {
-            // El bloqueo expira y el job puede recuperarse en la siguiente pasada.
+    for (let start = 0; start < jobs.length; start += CLAIM_BATCH_SIZE) {
+      const batch = await Promise.all(jobs.slice(start, start + CLAIM_BATCH_SIZE).map(async candidate => {
+        const job = candidate as Partial<CleanupJob> | null;
+        const jobId = job?.id;
+        const objectPath = job?.object_path;
+        if (!isValidCleanupJobId(jobId) || !isAllowedCleanupObjectPath(objectPath)) {
+          if (isValidCleanupJobId(jobId)) {
+            try {
+              await finishJob(baseUrl, credential, jobId, false, 'MEDIA_CLEANUP_PATH_INVALID');
+            } catch {
+              // El bloqueo expira y el job puede recuperarse en la siguiente pasada.
+            }
           }
+          return 'retry' as const;
         }
-        retries++;
-        continue;
-      }
 
-      try {
-        await deletePrivateObject(baseUrl, credential, objectPath);
-        const status = await finishJob(baseUrl, credential, jobId, true, null);
-        if (status !== 'completed') throw new Error('MEDIA_CLEANUP_FINISH_FAILED');
-        deleted++;
-      } catch (error) {
         try {
-          await finishJob(baseUrl, credential, jobId, false, safeErrorCode(error));
-        } catch {
-          // El bloqueo expira y el job puede recuperarse; no se pierde el objeto.
+          await deletePrivateObject(baseUrl, credential, objectPath);
+          const status = await finishJob(baseUrl, credential, jobId, true, null);
+          if (status !== 'completed') throw new Error('MEDIA_CLEANUP_FINISH_FAILED');
+          return 'deleted' as const;
+        } catch (error) {
+          try {
+            await finishJob(baseUrl, credential, jobId, false, safeErrorCode(error));
+          } catch {
+            // El bloqueo expira y el job puede recuperarse; no se pierde el objeto.
+          }
+          return 'retry' as const;
         }
-        retries++;
+      }));
+      for (const result of batch) {
+        if (result === 'deleted') deleted++;
+        else retries++;
       }
     }
 
