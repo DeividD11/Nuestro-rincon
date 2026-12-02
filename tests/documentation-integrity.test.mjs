@@ -17,7 +17,7 @@ test('el inventario de pgTAP del ejecutor coincide con README y archivos SQL rea
   assert.match(readme, /ocho archivos pgTAP/);
 });
 
-test('los recuentos de migraciones coinciden con el inventario local v49', async () => {
+test('los recuentos de migraciones coinciden con el inventario local v49 y las remediaciones registradas', async () => {
   const files = (await readdir(new URL('../supabase/migrations/', import.meta.url)))
     .filter(name => name.endsWith('.sql')).sort();
   const readme = await read('../README.md');
@@ -27,7 +27,7 @@ test('los recuentos de migraciones coinciden con el inventario local v49', async
   const proposalTimestamps = ['20261119064344', '20261119090000', '20261120173200', '20261120235900', '20261121200000', '20261121210000', '20261121220000', '20261123193000', '20261127090000', '20261128030000'];
   const proposals = files.filter(name => proposalTimestamps.some(timestamp => name.startsWith(timestamp)));
   assert.equal(proposals.length, proposalTimestamps.length, 'La lista canónica debe resolver las diez propuestas locales.');
-  assert.equal(files.length, 31, 'El paquete v49 debe contener 31 migraciones locales.');
+  assert.equal(files.length, 33, 'El inventario contiene las 31 migraciones v49 originales y dos migraciones de remediación ya aplicadas.');
   assert.equal(proposals.length, 10, 'El inventario actual debe contener diez propuestas locales posteriores.');
   assert.match(readme, /inventario local v49 contiene 31 archivos SQL/);
   assert.match(readme, /nueve propuestas locales restantes sin un diff completo/);
