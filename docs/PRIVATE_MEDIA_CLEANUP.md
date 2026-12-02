@@ -10,7 +10,7 @@ El worker `media-cleanup-worker` es independiente de `auth-api` y `letters-api`;
 Solo usa tres RPC protegidas para `service_role`:
 
 - `enqueue_stale_private_media_cleanup_jobs`: descubre objetos de `private-media` de más de 30 días sin referencias en cartas, versiones o avatares.
-- `claim_private_media_cleanup_jobs`: vuelve a revisar referencias y reclama hasta 40 trabajos con bloqueo concurrente.
+- `claim_private_media_cleanup_jobs`: vuelve a revisar referencias y reclama hasta 12 trabajos y los procesa en lotes de 4 para limitar el tiempo máximo de cada invocación.
 - `finish_private_media_cleanup_job`: registra éxito o reintento.
 
 El worker acepta rutas canónicas de adjuntos y avatares, y elimina los objetos mediante Storage API, nunca con DELETE directo a `storage.objects`. Un 404 se considera idempotente. El endpoint valida un token dedicado URL-safe de 40–256 caracteres mediante comparación en tiempo constante. La clave interna `service_role` no se incluye en GitHub ni en el repositorio.
@@ -30,6 +30,6 @@ Mantener `NR_MEDIA_CLEANUP_ENABLED` sin definir o en `false`. El workflow diario
 
 Probar primero en un proyecto Supabase aislado con objetos sintéticos: (1) imagen referenciada en `letters.body`; (2) imagen referenciada solo en `letter_versions.body_snapshot`; (3) avatar referenciado; (4) objeto huérfano de más de 30 días; y (5) objeto reciente. Los tres primeros y el reciente deben permanecer; solo el huérfano antiguo puede borrarse. Revisar el estado de cola, los conteos y los logs.
 
-Después de la prueba aislada, revisar de nuevo las referencias de Storage y autorizar por separado la activación de `NR_MEDIA_CLEANUP_ENABLED=true`. El horario es diario a las 08:11 UTC (03:11 en Bogotá), con concurrencia serializada y un máximo de 40 trabajos por ejecución.
+Después de la prueba aislada, revisar de nuevo las referencias de Storage y autorizar por separado la activación de `NR_MEDIA_CLEANUP_ENABLED=true`. El horario es diario a las 08:11 UTC (03:11 en Bogotá), con concurrencia serializada y un máximo de 12 trabajos por ejecución, en lotes de 4.
 
 No instalar `pg_cron` ni `pg_net`: el calendario lo aporta GitHub Actions. Para detener la automatización, volver la variable a `false` o desactivar el workflow.
