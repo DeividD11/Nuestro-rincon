@@ -31,6 +31,35 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.NR_BACKUP_S3_SECRET_ACCESS_KEY }}
       AWS_EC2_METADATA_DISABLED: 'true'
     steps:
+      - name: Validate required backup configuration before installing tools
+        shell: bash
+        run: |
+          required=(
+            NR_BACKUP_PROJECT_REF
+            NR_BACKUP_DATABASE_URL
+            NR_BACKUP_STORAGE_SERVICE_KEY
+            NR_BACKUP_AGE_RECIPIENT
+            NR_BACKUP_S3_ENDPOINT
+            NR_BACKUP_S3_BUCKET
+            NR_BACKUP_S3_REGION
+            AWS_ACCESS_KEY_ID
+            AWS_SECRET_ACCESS_KEY
+          )
+          missing=()
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (("${#missing[@]}" > 0)); then
+            printf 'Backup no configurado. Faltan variables/secretos del Environment database-backups: %s\n' "${missing[*]}" >&2
+            exit 2
+          fi
+          if [[ "$NR_BACKUP_PROJECT_REF" != 'tiqbmuubpbmxqvtkcdhq' ]]; then
+            echo 'Bloqueado: NR_BACKUP_PROJECT_REF no apunta al proyecto de producción Nuestro Rincón esperado.' >&2
+            exit 3
+          fi
+
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 

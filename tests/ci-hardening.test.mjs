@@ -65,11 +65,28 @@ test('el test de streaming usa RequestInit compatible con Deno', async () => {
   assert.doesNotMatch(source, /\bduplex\s*:/, 'Deno RequestInit no debe recibir la propiedad específica de Node duplex');
 });
 
-
 test('la verificación detecta pruebas antiguas residuales en extracciones sobre repositorios existentes', async () => {
   const verifier = await read('../tools/verify-project.mjs');
   assert.match(verifier, /tests\/v52-password-notifications-drafts\.test\.mjs/);
   assert.match(verifier, /Prueba residual obsoleta/);
   assert.match(verifier, /git rm \$\{path\}/);
   assert.match(verifier, /npm test/);
+});
+
+test('el backup valida configuración y fija el proyecto antes de descargar dependencias', async () => {
+  const workflow = await read('../.github/workflows/backup-database.yml');
+  const preflight = workflow.indexOf('Validate required backup configuration before installing tools');
+  const checkout = workflow.indexOf('name: Checkout');
+  const cli = workflow.indexOf('name: Set up Supabase CLI');
+  assert.ok(preflight >= 0 && preflight < checkout && checkout < cli);
+  assert.match(workflow, /NR_BACKUP_PROJECT_REF.*tiqbmuubpbmxqvtkcdhq/);
+  assert.match(workflow, /NR_BACKUP_DATABASE_URL/);
+  assert.match(workflow, /NR_BACKUP_STORAGE_SERVICE_KEY/);
+  assert.match(workflow, /NR_BACKUP_AGE_RECIPIENT/);
+  assert.match(workflow, /NR_BACKUP_S3_ENDPOINT/);
+  assert.match(workflow, /NR_BACKUP_S3_BUCKET/);
+  assert.match(workflow, /NR_BACKUP_S3_REGION/);
+  assert.match(workflow, /AWS_ACCESS_KEY_ID/);
+  assert.match(workflow, /AWS_SECRET_ACCESS_KEY/);
+  assert.match(workflow, /Backup no configurado/);
 });
