@@ -25,7 +25,7 @@
     "check:modules": "node tools/check-module-graph.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "axe-core": "4.14.1"
   },
   "engines": {
