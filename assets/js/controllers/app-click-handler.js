@@ -2,6 +2,7 @@ import { showToast, showConfirmDialog, beginActionToast } from '../utils/dom.js'
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { togglePasswordVisibilityForControl } from '../utils/password-visibility.js';
 import { openNotificationAndMarkRead } from './notification-actions.js';
+import { showLetterImageLightbox } from '../utils/image-lightbox.js';
 
 export async function handleClick(event) {
 if (this._bulkDiscardingDrafts) return;
@@ -39,6 +40,11 @@ if (guardedActionKey) {
 }
 try {
   switch (action) {
+    case 'open-letter-image': {
+      const image = actionTarget.querySelector('img[data-image-path]');
+      if (!showLetterImageLightbox(image)) throw new Error('No se pudo abrir la imagen privada. Vuelve a cargar la carta e inténtalo de nuevo.');
+      break;
+    }
     case 'toggle-password-visibility': {
       togglePasswordVisibilityForControl(this.root, actionTarget);
       break;

@@ -27,12 +27,12 @@ test('el inventario local de migraciones coincide con el ZIP y se separa del led
   const baseline = await read('../docs/REMOTE_BASELINE.md');
   const inventory = await read('../docs/MIGRATION_RECONCILIATION_2026-12.md');
   const rebuild = await read('../docs/DB_REBUILD.md');
-  assert.equal(files.length, 35, 'El ZIP debe contener 35 archivos SQL locales.');
-  assert.equal(hashes.size, 32, 'Los 35 archivos deben corresponder a 32 contenidos SQL distintos.');
-  assert.match(inventory, /35 archivos `\.sql`/);
-  assert.match(inventory, /32 contenidos byte a byte distintos/);
+  assert.equal(files.length, 37, 'El ZIP debe contener 37 archivos SQL locales.');
+  assert.equal(hashes.size, 34, 'Los 37 archivos deben corresponder a 34 contenidos SQL distintos.');
+  assert.match(inventory, /37 archivos `\.sql`/);
+  assert.match(inventory, /34 contenidos byte a byte distintos/);
   assert.match(inventory, /tres pares duplicados exactos/);
-  assert.match(baseline, /El ledger remoto contiene \*\*28 entradas\*\*/);
+  assert.match(baseline, /El ledger remoto contiene \*\*30 entradas\*\*/);
   assert.match(readme, /inventario local de SQL[\s\S]*MIGRATION_RECONCILIATION_2026-12\.md/);
   assert.match(readme, /REMOTE_BASELINE\.md/);
   assert.doesNotMatch(readme, /25 migraciones|31 archivos SQL|33 archivos SQL/);

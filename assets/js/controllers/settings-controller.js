@@ -1,6 +1,6 @@
 import { readPendingRecovery } from '../services/recovery-handoff.js';
 import { AdaptivePoller } from '../services/adaptive-poller.js';
-import { beginActionToast } from '../utils/dom.js';
+import { beginActionToast, showConfirmDialog } from '../utils/dom.js';
 import { saveProfileAvatar, removeProfileAvatar as removeAvatarUseCase } from '../services/profile-avatar-service.js';
 import { readPushSubscriptionState, enablePushSubscription, disablePushSubscription } from '../services/push-subscription-service.js';
 import { captureSessionSnapshot, hasSameSessionIdentity, isCurrentSession } from '../utils/session-context.js';
@@ -200,8 +200,38 @@ export class SettingsController {
         if (timezoneControl) timezoneControl.value = this.state.settings.time_zone || 'America/Bogota';
         if (notificationsControl) notificationsControl.checked = this.state.settings.in_app_notifications_enabled !== false;
         this.loadPushStatus().catch(() => {});
+        this.promptWhatsAppSetupIfNeeded(owner).catch(() => {});
       } catch { /* Un fallo de preferencias no debe bloquear el resto de la aplicación. */ }
       finally { operation?.finish(); }
+    }
+
+    async promptWhatsAppSetupIfNeeded(owner) {
+      const sessionId = String(owner?.sessionId || '');
+      if (!sessionId || !isCurrentSession(this.session, owner)) return false;
+      if (this._whatsappSetupPromptedSessionId === sessionId) return false;
+      if (String(this.state.profile?.whatsappPhone || '').trim()) return false;
+      // Una sola invitación por sesión evita interrumpir cada render o refresh.
+      this._whatsappSetupPromptedSessionId = sessionId;
+      const approved = await showConfirmDialog({
+        title: 'Configura tus avisos por WhatsApp',
+        message: 'Agrega tu número para que la otra persona pueda avisarte cuando te escriba una carta o respuesta.',
+        detail: 'Es opcional. Tu número no se compartirá hasta que actives expresamente el permiso correspondiente en Configuración.',
+        confirmLabel: 'Agregar mi número',
+        cancelLabel: 'Ahora en otro momento',
+        tone: 'neutral',
+        icon: '☏'
+      });
+      if (!approved || !isCurrentSession(this.session, owner)) return false;
+      if (this.state.route !== 'settings') {
+        await this.openRoute('settings', true, { focus: false });
+      }
+      if (!isCurrentSession(this.session, owner)) return false;
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
+      const card = this.root?.querySelector?.('.whatsapp-contact-card');
+      if (!card) return false;
+      card.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      card.querySelector('#whatsapp-phone')?.focus?.({ preventScroll: true });
+      return true;
     }
 
     async loadPushStatus() {

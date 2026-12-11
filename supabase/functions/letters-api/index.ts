@@ -41,8 +41,9 @@ function parsePushEndpoint(value: unknown): string {
   return url.toString();
 }
 
-function actionRateGroup(action: string): 'letter_list' | 'read' | 'write' | 'security' {
+function actionRateGroup(action: string): 'letter_list' | 'read' | 'write' | 'security' | 'draft' {
   if (action === 'list') return 'letter_list';
+  if (['draft:create', 'draft:save'].includes(action)) return 'draft';
   // Las miniaturas e imágenes solo leen metadatos del mensaje y generan una
   // URL firmada tras validar sesión, propietario y pertenencia al hilo. No
   // escriben datos; deben compartir el límite de lectura para que una lista
@@ -450,11 +451,28 @@ function profileAvatarPathIsValid(path: string, userId: string) {
 
 async function readProfile(userId: string) {
   const profile = await selectOne<Record<string, unknown>>('user_profiles', {
-    select: 'user_id,display_name,avatar_path', user_id: `eq.${userId}`
+    select: 'user_id,display_name,avatar_path,whatsapp_phone_e164,whatsapp_phone_shared', user_id: `eq.${userId}`
   });
   const avatarPath = profile?.avatar_path ? String(profile.avatar_path) : null;
   const avatarGrant = avatarPath ? await createPrivateAvatarUrlWithExpiry(avatarPath, 3600).catch(() => null) : null;
-  return { avatarPath, avatarUrl: avatarGrant?.url || null, avatarUrlExpiresAt: avatarGrant?.expiresAt || null };
+  // Solo se revela el teléfono de la pareja cuando esa cuenta dio permiso explícito.
+  const partner = await selectOne<Record<string, unknown>>('app_users', {
+    select: 'id', id: `neq.${userId}`, status: 'eq.active'
+  });
+  const partnerProfile = partner?.id ? await selectOne<Record<string, unknown>>('user_profiles', {
+    select: 'whatsapp_phone_e164,whatsapp_phone_shared', user_id: `eq.${String(partner.id)}`, whatsapp_phone_shared: 'eq.true'
+  }) : null;
+  const partnerPhone = partnerProfile?.whatsapp_phone_shared === true
+    && typeof partnerProfile.whatsapp_phone_e164 === 'string'
+    ? partnerProfile.whatsapp_phone_e164 : null;
+  return {
+    avatarPath,
+    avatarUrl: avatarGrant?.url || null,
+    avatarUrlExpiresAt: avatarGrant?.expiresAt || null,
+    whatsappPhone: typeof profile?.whatsapp_phone_e164 === 'string' ? profile.whatsapp_phone_e164 : '',
+    whatsappPhoneShared: profile?.whatsapp_phone_shared === true,
+    partnerWhatsAppPhone: partnerPhone
+  };
 }
 
 async function checkedLetter(letterId: string, userId: string) {
@@ -601,7 +619,7 @@ async function handleAction(
       if (letterImagePaths(html).length) throw new Error('LETTER_IMAGE_PATH_INVALID');
       // El acceso al editor no crea registros. El cuerpo debe contener texto
       // real antes de que el servidor acepte crear un borrador.
-      if (!stripTags(html).replace(/&nbsp;/g, ' ').trim()) return { status: 'empty' };
+      if (!stripTags(html).replace(/&nbsp;/g, ' ').trim() && body.allowEmptyForMedia !== true) return { status: 'empty' };
       const raw = await rpc<unknown>('create_letter_draft', {
         p_sender_id: userId, p_creation_request_id: String(body.creationRequestId || crypto.randomUUID()), p_title: title, p_body: html
       });
@@ -642,7 +660,7 @@ async function handleAction(
       });
       if (!state || state.trashed_at) throw new Error('LETTER_NOT_FOUND');
       const html = sanitizeRichHtml(body.body);
-      if (!stripTags(html).trim()) throw new Error('INVALID_INPUT');
+      if (!stripTags(html).replace(/&nbsp;/g, ' ').trim() && !letterImagePaths(html).length) throw new Error('INVALID_INPUT');
       if (plainTextLength(html) > 100000) throw new Error('LETTER_BODY_TOO_LONG');
       await validateLetterImages(html, String(letter.reply_to_letter_id || letter.id), userId);
       const result = await rpc<Record<string, unknown>>('edit_sent_letter_content', {
@@ -675,7 +693,7 @@ async function handleAction(
       if (parent.status !== 'sent' || parent.recipient_id !== userId) throw new Error('LETTER_NOT_FOUND');
       const html = sanitizeRichHtml(body.body);
       await validateLetterImages(html, String(parent.id), userId);
-      if (!stripTags(html).trim()) throw new Error('INVALID_INPUT');
+      if (!stripTags(html).replace(/&nbsp;/g, ' ').trim() && !letterImagePaths(html).length) throw new Error('INVALID_INPUT');
       const result = await rpc<Record<string, unknown>>('create_letter_reply', { p_actor_id: userId, p_parent_letter_id: parent.id, p_creation_request_id: String(body.creationRequestId || crypto.randomUUID()), p_title: String(body.title || '').slice(0,180), p_body: html });
       return result;
     }
@@ -1027,6 +1045,23 @@ async function handleAction(
         in_app_notifications_enabled: Boolean(body.notificationsEnabled), updated_at: nowIso()
       });
       return { settings: await selectOne('user_settings', { select: 'user_id,theme,locale,time_zone,in_app_notifications_enabled', user_id: `eq.${userId}` }) };
+    }
+    case 'profile:contact:update': {
+      const rawPhone = String(body.phoneNumber || '').trim();
+      const phone = rawPhone.replace(/[\s().-]/g, '');
+      const shareWithPartner = body.shareWithPartner === true;
+      if (phone && !/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('INVALID_INPUT');
+      if (shareWithPartner && !phone) throw new Error('INVALID_INPUT');
+      const existing = await selectOne<Record<string, unknown>>('user_profiles', {
+        select: 'user_id', user_id: `eq.${userId}`
+      });
+      if (!existing) throw new Error('PROFILE_NOT_FOUND');
+      await patchRows('user_profiles', { user_id: `eq.${userId}` }, {
+        whatsapp_phone_e164: phone || null,
+        whatsapp_phone_shared: shareWithPartner,
+        updated_at: nowIso()
+      });
+      return { profile: await readProfile(userId) };
     }
     case 'profile:rename': {
       const displayName = String(body.displayName || '').trim();

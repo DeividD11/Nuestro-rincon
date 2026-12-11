@@ -62,11 +62,11 @@ test('las cartas enviadas incluyen la marca de lectura registrada para el destin
 
 test('el backend rechaza borradores nuevos vacíos y valida las respuestas antes de crearlas', async () => {
   const letters = await read('../supabase/functions/letters-api/index.ts');
-  assert.match(letters, /case 'draft:create':[\s\S]*if \(!stripTags\(html\)\.replace\(\/&nbsp;\/g, ' '\)\.trim\(\)\) return \{ status: 'empty' \}[\s\S]*rpc<unknown>\('create_letter_draft'/);
+  assert.match(letters, /case 'draft:create':[\s\S]*if \(!stripTags\(html\)\.replace\(\/&nbsp;\/g, ' '\)\.trim\(\) && body\.allowEmptyForMedia !== true\) return \{ status: 'empty' \}[\s\S]*rpc<unknown>\('create_letter_draft'/);
   assert.match(letters, /parseCreateDraftRpcResult\(raw\)/);
   assert.match(letters, /case 'draft:save':[\s\S]*rpc\('save_letter_draft'/);
   assert.match(letters, /case 'draft:send':[\s\S]*send_letter_draft/);
-  assert.match(letters, /case 'reply':[\s\S]*if \(!stripTags\(html\)\.trim\(\)\) throw new Error\('INVALID_INPUT'\)/);
+  assert.match(letters, /case 'reply':[\s\S]*if \(!stripTags\(html\)\.replace\(\/&nbsp;\/g, ' '\)\.trim\(\) && !letterImagePaths\(html\)\.length\) throw new Error\('INVALID_INPUT'\)/);
 });
 
 test('las notificaciones distinguen la lectura de una carta del envío o respuesta', async () => {

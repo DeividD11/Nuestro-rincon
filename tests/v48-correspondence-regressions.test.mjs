@@ -302,12 +302,13 @@ test('guardar una edición exige una carta en modo edición y contenido dentro d
   try {
     const controller = Object.assign(Object.create(LetterController.prototype), {
       state: { editor: null },
-      readEditorFromDom: () => ({ title: 'Título', body: '' })
+      readEditorFromDom: () => ({ title: 'Título', body: '' }),
+      hasDraftBody: body => /x/.test(String(body || ''))
     });
     await assert.rejects(controller.saveSentLetterEdits(), /No hay una carta enviada en edición/);
 
     controller.state.editor = { letterId: 'letter-1', editingSent: true, body: '' };
-    await assert.rejects(controller.saveSentLetterEdits(), /no puede quedar vacío/);
+    await assert.rejects(controller.saveSentLetterEdits(), /texto o al menos una imagen/);
 
     controller.readEditorFromDom = () => ({ title: 'Título', body: `<p>${'x'.repeat(100001)}</p>` });
     await assert.rejects(controller.saveSentLetterEdits(), /supera el límite/);

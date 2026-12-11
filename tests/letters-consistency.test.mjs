@@ -130,8 +130,8 @@ test('un borrador nuevo no se persiste ni se crea sin texto en el cuerpo', async
   const api = await read('../supabase/functions/letters-api/index.ts');
   assert.match(controller, /hasDraftBody\(body\)[\s\S]*plainTextFromHtml/);
   assert.match(controller, /const canPersist = Boolean\(this\.state\.editor\.letterId \|\| hasBody\)/);
-  assert.match(controller, /if \(!editor\.letterId && !this\.hasDraftBody\(editor\.body\)\)/);
-  assert.match(api, /case 'draft:create':[\s\S]*if \(!stripTags\(html\)\.replace\(\/&nbsp;\/g, ' '\)\.trim\(\)\) return \{ status: 'empty' \}/);
+  assert.match(controller, /if \(!editor\.letterId && !this\.hasDraftBody\(editor\.body\) && !allowEmptyForMedia\)/);
+  assert.match(api, /case 'draft:create':[\s\S]*if \(!stripTags\(html\)\.replace\(\/&nbsp;\/g, ' '\)\.trim\(\) && body\.allowEmptyForMedia !== true\) return \{ status: 'empty' \}/);
   assert.match(view, /Editor|write|Escribir carta/);
 });
 

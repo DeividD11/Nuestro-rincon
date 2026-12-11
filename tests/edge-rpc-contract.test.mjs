@@ -11,7 +11,10 @@ const sourceFiles = [
 ];
 
 function extractRpcNames(source) {
-  return [...new Set([...source.matchAll(/\brpc(?:<[^;\n]*>+)?\s*\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]))].sort();
+  const direct = [...source.matchAll(/\brpc(?:<[^;\n]*>+)?\s*\(\s*['"]([^'"]+)['"]/g)].map(match => match[1]);
+  // El worker encapsula fetch RPC en databaseRpc(baseUrl, credential, name, payload).
+  const service = [...source.matchAll(/\bdatabaseRpc(?:<[^;\n]*>)?\s*\(\s*[^,]+,\s*[^,]+,\s*['"]([^'"]+)['"]/gs)].map(match => match[1]);
+  return [...new Set([...direct, ...service])].sort();
 }
 
 test('el contrato RPC cubre exactamente todas las llamadas de las Edge Functions', async () => {

@@ -25,6 +25,7 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
   // servidor: una edición enviada permanece local y sin conexión no sincroniza.
   if (initialSnapshot?.editingSent === true) return { status: 'local', localOnly: true };
   if (!initialSnapshot || !navigator.onLine) return { status: 'local' };
+  const allowEmptyForMedia = options.allowEmptyForMedia === true;
   const sessionOwner = captureSessionSnapshot(controller.session);
   const assertSessionCurrent = () => {
     if (!isCurrentSession(controller.session, sessionOwner)) {
@@ -34,7 +35,7 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
   if (!sessionOwner) return { status: 'stale' };
   assertSessionCurrent();
   if (controller.discardedLocalDraftKeys?.has(initialStorageKey)) return { status: 'discarded' };
-  if (!initialSnapshot.letterId && !controller.hasDraftBody(initialSnapshot.body)) {
+  if (!initialSnapshot.letterId && !controller.hasDraftBody(initialSnapshot.body) && !allowEmptyForMedia) {
     await controller.clearEmptyNewDraft(initialStorageKey);
     assertSessionCurrent();
     return { status: 'empty' };
@@ -66,7 +67,7 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
   }
   // También se valida después de fusionar IndexedDB: un snapshot local viejo
   // y vacío no puede crear un nuevo registro en el servidor.
-  if (!snapshot.letterId && !controller.hasDraftBody(snapshot.body)) {
+  if (!snapshot.letterId && !controller.hasDraftBody(snapshot.body) && !allowEmptyForMedia) {
     await controller.clearEmptyNewDraft(storageKey);
     assertSessionCurrent();
     return { status: 'empty' };
@@ -179,7 +180,7 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
     controller.persistEmergencyDraft(snapshot);
     await putLocalDraft({ key: storageKey, ...snapshot });
     assertSessionCurrent();
-    let created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '' }, requestOptions);
+    let created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '', ...(allowEmptyForMedia ? { allowEmptyForMedia: true } : {}) }, requestOptions);
     assertSessionCurrent();
     if (created?.status === 'discarded' && created?.draft?.id) {
       controller.discardedDraftIds.add(created.draft.id);
@@ -193,7 +194,7 @@ export async function syncDraftSnapshot(controller, initialSnapshot, initialStor
       await putLocalDraft({ key: storageKey, ...recoveredLocal });
       assertSessionCurrent();
       controller.persistEmergencyDraft(recoveredLocal);
-      created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '' }, requestOptions);
+      created = await controller.repository.createDraft({ creationRequestId, title, body: snapshot.body || '', ...(allowEmptyForMedia ? { allowEmptyForMedia: true } : {}) }, requestOptions);
       assertSessionCurrent();
     }
     if (created.status !== 'created' || !created.draft?.id || created.draft.status !== 'draft') throw new ApiError('El servidor no confirmó la creación de un borrador nuevo.', 502, 'DRAFT_CREATE_UNCONFIRMED');

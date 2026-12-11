@@ -78,6 +78,7 @@ export class SessionLifecycleController {
     this.seenRoutes.clear();
     this.state.user = user;
     this.state.profile = { avatarUrl: null, avatarPath: null };
+    this._whatsappSetupPromptedSessionId = null;
     this.state.localDraftPreview = null;
     this.state.letters = [];
     this.state.pagination = { cursor: null, loadedCount: 0, limit: 40, hasMore: false, loading: false };

@@ -45,6 +45,7 @@ export class AppView {
     this.avatarNodeCache.capture(state.profile);
 
     const unread = state.dashboard?.unread || 0;
+    const pageLabel = PAGE_LABELS[state.route] || 'Correspondencia';
     const nav = NAV.map(item => `<a class="nav-link ${state.route === item.id ? 'active' : ''}" href="#/${item.id}" data-route="${item.id}" ${state.route === item.id ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${item.icon}</span><span>${item.label}</span>${item.id === 'inbox' && unread ? `<span class="nav-count">${unread}</span>` : ''}</a>`).join('');
     const displayName = escapeHtml(state.user?.displayName || state.user?.display_name || 'Mi cuenta');
     const avatarInitials = escapeHtml(initials(state.user?.displayName || state.user?.display_name || state.user?.username || 'NR'));
@@ -65,7 +66,7 @@ export class AppView {
           <div class="sidebar-bottom"><div class="user-mini">${avatarMarkup}<div><strong>${displayName}</strong><small>Espacio privado</small></div></div><button class="btn btn-ghost" type="button" data-action="logout">↪ Cerrar sesión</button></div>
         </aside>
         <main class="main-area" id="main-content" tabindex="-1" aria-labelledby="page-heading">
-          <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" type="button" data-action="open-mobile-nav" aria-label="Abrir menú" aria-expanded="${Boolean(state.mobileNavOpen)}" aria-controls="primary-navigation">☰</button><div><div class="topbar-kicker">Nuestro Rincón</div><h1 id="page-heading" tabindex="-1">${escapeHtml(PAGE_LABELS[state.route] || 'Correspondencia')}</h1></div></div><div class="topbar-actions"><button class="icon-btn" type="button" data-action="open-notifications" aria-label="Notificaciones" title="Notificaciones">♧${state.notifications.some(item => !item.read_at) ? '<span class="notification-dot" aria-hidden="true"></span>' : ''}</button><a class="btn btn-primary" href="#/write" data-route="write">＋ Escribir</a></div></header>
+          <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-menu" type="button" data-action="open-mobile-nav" aria-label="Abrir menú" aria-expanded="${Boolean(state.mobileNavOpen)}" aria-controls="primary-navigation">☰</button><div><div class="topbar-kicker">Nuestro Rincón</div><h1 id="page-heading" tabindex="-1"><span class="topbar-desktop-title">${escapeHtml(pageLabel)}</span></h1></div></div><div class="topbar-actions"><button class="icon-btn" type="button" data-action="open-notifications" aria-label="Notificaciones" title="Notificaciones">♧${state.notifications.some(item => !item.read_at) ? '<span class="notification-dot" aria-hidden="true"></span>' : ''}</button><a class="btn btn-primary" href="#/write" data-route="write">＋ Escribir</a></div></header>
           <div class="content-wrap">${this.renderRoute(state)}</div>
         </main>
       </div>`;

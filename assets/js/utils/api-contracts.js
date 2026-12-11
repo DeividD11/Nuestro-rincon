@@ -38,9 +38,26 @@ export function assertSettingsResponse(payload) {
   if (value.in_app_notifications_enabled !== undefined && typeof value.in_app_notifications_enabled !== 'boolean') {
     throw invalid('SETTINGS_RESPONSE_INVALID');
   }
-  if (payload.profile !== undefined && payload.profile !== null && !isRecord(payload.profile)) {
-    throw invalid('SETTINGS_RESPONSE_INVALID');
+  if (payload.profile !== undefined && payload.profile !== null) {
+    if (!isRecord(payload.profile)) throw invalid('SETTINGS_RESPONSE_INVALID');
+    const profile = payload.profile;
+    if (profile.whatsappPhone !== undefined && typeof profile.whatsappPhone !== 'string') throw invalid('SETTINGS_RESPONSE_INVALID');
+    if (profile.whatsappPhoneShared !== undefined && typeof profile.whatsappPhoneShared !== 'boolean') throw invalid('SETTINGS_RESPONSE_INVALID');
+    if (profile.partnerWhatsAppPhone !== undefined && profile.partnerWhatsAppPhone !== null && typeof profile.partnerWhatsAppPhone !== 'string') throw invalid('SETTINGS_RESPONSE_INVALID');
   }
+  return payload;
+}
+
+/** Respuesta de profile:contact:update; solo el teléfono propio y el consentimiento son editables. */
+export function assertWhatsAppContactResponse(payload) {
+  if (!isRecord(payload) || !isRecord(payload.profile)
+    || typeof payload.profile.whatsappPhone !== 'string'
+    || typeof payload.profile.whatsappPhoneShared !== 'boolean'
+    || !(payload.profile.partnerWhatsAppPhone === null || typeof payload.profile.partnerWhatsAppPhone === 'string')) {
+    throw invalid('WHATSAPP_CONTACT_RESPONSE_INVALID', 'No se pudo confirmar la configuración de avisos por WhatsApp.');
+  }
+  if (payload.profile.whatsappPhone && !/^\+[1-9]\d{7,14}$/.test(payload.profile.whatsappPhone)) throw invalid('WHATSAPP_CONTACT_RESPONSE_INVALID');
+  if (payload.profile.partnerWhatsAppPhone && !/^\+[1-9]\d{7,14}$/.test(payload.profile.partnerWhatsAppPhone)) throw invalid('WHATSAPP_CONTACT_RESPONSE_INVALID');
   return payload;
 }
 

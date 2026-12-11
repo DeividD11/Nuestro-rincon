@@ -4,7 +4,10 @@ import { captureSessionSnapshot, isCurrentSession } from '../utils/session-conte
 
 /** Persistencia local y recuperación de borradores; recibe el contexto compartido de la aplicación. */
 export function hasDraftBody(controller, body) {
-      return plainTextFromHtml(String(body || '')).trim().length > 0;
+      const html = String(body || '');
+      const hasText = plainTextFromHtml(html).trim().length > 0;
+      const hasPrivateLetterImage = /<img\b[^>]*\bdata-image-path\s*=\s*["']letters\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)["'][^>]*>/i.test(html);
+      return hasText || hasPrivateLetterImage;
     }
 
 export async function clearEmptyNewDraft(controller, storageKey) {

@@ -4,6 +4,7 @@ import { plainTextFromHtml, sanitizeRichHtml, showToast, showConfirmDialog, esca
 import { readPendingRecovery, createPendingRegistration, clearPendingRecovery, markPendingRecoveryConfirmed, isUncertainRequestError } from '../services/recovery-handoff.js';
 import { encryptRecoveryVault, decryptRecoveryVault, downloadRecoveryVault } from '../services/recovery-vault.js';
 import { captureSessionSnapshot, hasSameSessionIdentity, isCurrentSession } from '../utils/session-context.js';
+import { normalizeWhatsAppPhone } from '../services/whatsapp-notice.js';
 
 export async function handleSubmit(event) {
 const form = event.target;
@@ -20,12 +21,13 @@ const actionFeedbackMessages = {
   'recovery-vault-import-form': 'Desbloqueando la copia de recuperación…',
   'recovery-vault-export-form': 'Protegiendo los códigos de recuperación…',
   'profile-form': 'Actualizando tu nombre…',
+  'whatsapp-contact-form': 'Guardando tu número de WhatsApp…',
   'account-form': 'Actualizando los datos de tu cuenta…',
   'password-form': 'Actualizando tu contraseña…',
   'recovery-code-form': 'Renovando los códigos de recuperación…'
 };
 let actionFeedback = actionFeedbackMessages[form.id] ? beginActionToast(actionFeedbackMessages[form.id]) : null;
-const sessionScopedForm = new Set(['settings-form', 'profile-form', 'account-form', 'password-form', 'delete-account-form', 'recovery-code-form']).has(form.id);
+const sessionScopedForm = new Set(['settings-form', 'profile-form', 'whatsapp-contact-form', 'account-form', 'password-form', 'delete-account-form', 'recovery-code-form']).has(form.id);
 const sessionOwner = sessionScopedForm ? captureSessionSnapshot(this.session) : null;
 const sessionIsCurrent = () => !sessionScopedForm || isCurrentSession(this.session, sessionOwner);
 const assertSessionCurrent = () => {
@@ -148,6 +150,21 @@ try {
     this.session.user = { ...this.session.user, ...result.user };
     this.state.user = this.session.user;
     actionFeedback?.success('Tu nombre se actualizó correctamente.');
+    this.render();
+  } else if (form.id === 'whatsapp-contact-form') {
+    assertSessionCurrent();
+    const rawPhone = String(data.phoneNumber || '').trim();
+    const phoneNumber = normalizeWhatsAppPhone(rawPhone);
+    const shareWithPartner = data.shareWithPartner === 'on';
+    if (rawPhone && !phoneNumber) throw new Error('Introduce un número válido en formato internacional, por ejemplo +573001234567.');
+    if (shareWithPartner && !phoneNumber) throw new Error('Añade tu número antes de compartirlo con la otra cuenta.');
+    const result = await this.repository.updateWhatsAppContact({ phoneNumber, shareWithPartner });
+    assertSessionCurrent();
+    if (!result?.profile || typeof result.profile.whatsappPhoneShared !== 'boolean') {
+      throw new Error('El servidor no confirmó la actualización de tu número y permiso de compartir.');
+    }
+    this.state.profile = { ...(this.state.profile || {}), ...result.profile };
+    actionFeedback?.success('Tu número y preferencia de privacidad se guardaron correctamente.');
     this.render();
   } else if (form.id === 'account-form') {
     assertSessionCurrent();

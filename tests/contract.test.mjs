@@ -77,7 +77,7 @@ test('la instantánea del esquema se obtiene del historial real y no de un esque
   const baseline = await read('../docs/REMOTE_BASELINE.md');
   assert.match(projectReadme, /docs\/REMOTE_BASELINE\.md/);
   assert.doesNotMatch(projectReadme, /25 migraciones/);
-  assert.match(baseline, /El ledger remoto contiene \*\*28 entradas\*\*/);
+  assert.match(baseline, /El ledger remoto contiene \*\*30 entradas\*\*/);
   assert.match(projectReadme, /funciones principales de autenticación y correspondencia están activas en producción/);
   assert.match(baseline, /`letters-api` \| ACTIVE, v18/);
 });

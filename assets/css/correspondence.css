@@ -268,6 +268,85 @@ html[data-theme="dark"] .pagination-footer,html[data-theme="dark"] .thread-pagin
   border: 1px solid #e9ddd2;
   background: linear-gradient(110deg, #f5eee7 8%, #fbf8f3 35%, #f0e7de 62%, #f5eee7 92%);
 }
+.letter-image-zoom-trigger {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  cursor: zoom-in;
+}
+.letter-image-zoom-trigger:focus-visible {
+  outline: 3px solid var(--focus, #7b5141);
+  outline-offset: 4px;
+}
+.letter-image-zoom-trigger img { cursor: zoom-in; }
+.letter-image-frame.is-loading .letter-image-zoom-trigger {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.letter-image-lightbox {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border: 0;
+  background: rgba(20, 15, 13, .94);
+  color: #fff;
+  overflow: hidden;
+  overscroll-behavior: none;
+  place-items: center;
+}
+.letter-image-lightbox[open] { display: grid; }
+.letter-image-lightbox::backdrop { background: rgba(20, 15, 13, .94); }
+.letter-image-lightbox img {
+  display: block;
+  max-width: min(96vw, 1500px);
+  max-height: calc(100vh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 14px 50px rgba(0,0,0,.35);
+}
+.letter-image-lightbox-close {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(255,255,255,.35);
+  border-radius: 50%;
+  background: rgba(255,255,255,.12);
+  color: #fff;
+  font: 400 0/1 var(--sans,Arial,sans-serif);
+  cursor: pointer;
+}
+.letter-image-lightbox-close-glyph {
+  display: block;
+  font: 400 30px/1 var(--sans,Arial,sans-serif);
+  transform: translateY(-2px);
+  pointer-events: none;
+}
+.letter-image-lightbox-close:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
 .letter-image-placeholder {
   display: none;
   position: absolute;

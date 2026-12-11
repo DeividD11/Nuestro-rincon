@@ -1,5 +1,5 @@
 import {
-  assertLetterPageResponse, assertMediaUploadResponse, assertSessionsResponse, assertSettingsResponse
+  assertLetterPageResponse, assertMediaUploadResponse, assertSessionsResponse, assertSettingsResponse, assertWhatsAppContactResponse
 } from '../utils/api-contracts.js';
 
 export class LetterRepository {
@@ -43,6 +43,7 @@ export class LetterRepository {
   subscribePush(subscription, options = {}) { return this.api.letters('push:subscribe', { subscription, userAgent: navigator.userAgent }, options); }
   unsubscribePush(endpoint, options = {}) { return this.api.letters('push:unsubscribe', { endpoint }, options); }
   renameProfile(displayName) { return this.api.letters('profile:rename', { displayName }); }
+  async updateWhatsAppContact(data, options = {}) { return assertWhatsAppContactResponse(await this.api.letters('profile:contact:update', data, options)); }
   updateAccount(data) { return this.api.auth('account:update', data); }
   updatePassword(data) { return this.api.auth('password:update', data); }
 }

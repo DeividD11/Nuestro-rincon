@@ -159,7 +159,7 @@ export class DraftController {
       const editorNode = this.root.querySelector('#letter-editor');
       if (!editorNode) return;
       const current = this.readEditorFromDom();
-      if (!plainTextFromHtml(current.body).trim()) throw new Error('Escribe primero algo en la carta antes de adjuntar una imagen.');
+      // Una imagen privada cuenta como contenido; la carta puede estar compuesta solo por imágenes.
       const existingCount = editorNode.querySelectorAll('img[data-image-path]').length;
       if (existingCount >= 6) throw new Error('Cada carta admite hasta seis imágenes.');
 
@@ -222,7 +222,7 @@ export class DraftController {
       try {
         if (!editor.parentLetterId && !editor.letterId) {
           feedback.update('Guardando el borrador antes de adjuntar la imagen…');
-          await this.saveDraft(true);
+          await this.saveDraft(true, { allowEmptyForMedia: true, manual: true });
           if (!isCurrentSession(this.session, owner) || operation && !operation.isCurrent()) return;
           if (!this.state.editor?.letterId) throw new Error('No se pudo preparar el borrador en el servidor. Conservamos la copia local; vuelve a intentarlo.');
         }
@@ -265,17 +265,21 @@ export class DraftController {
         image.decoding = 'async';
         placeholder.replaceWith(image);
         editorNode.focus({ preventScroll: true });
-        if (caretParagraph.isConnected && editorNode.contains(caretParagraph)) {
-          const nextRange = document.createRange();
-          nextRange.setStart(caretParagraph, 0);
-          nextRange.collapse(true);
-          const currentSelection = window.getSelection();
-          currentSelection?.removeAllRanges();
-          currentSelection?.addRange(nextRange);
-          this._letterImageInsertionRange = nextRange.cloneRange();
-        } else {
-          this._letterImageInsertionRange = null;
+        // Garantiza un párrafo editable después de la imagen, incluso cuando
+        // esta es el primer contenido de la carta y el editor estaba vacío.
+        let nextParagraph = image.nextElementSibling;
+        if (!nextParagraph || nextParagraph.tagName !== 'P' || !editorNode.contains(nextParagraph)) {
+          nextParagraph = document.createElement('p');
+          image.after(nextParagraph);
         }
+        if (!nextParagraph.childNodes.length) nextParagraph.append(document.createElement('br'));
+        const nextRange = document.createRange();
+        nextRange.setStart(nextParagraph, 0);
+        nextRange.collapse(true);
+        const currentSelection = window.getSelection();
+        currentSelection?.removeAllRanges();
+        currentSelection?.addRange(nextRange);
+        this._letterImageInsertionRange = nextRange.cloneRange();
         // Asignar src después de insertar el nodo permite que los listeners
         // delegados reciban load/error y retiren el estado de carga correctamente.
         feedback.update('Casi listo: cargando y verificando la imagen…');
@@ -325,18 +329,19 @@ export class DraftController {
       const editor = { ...this.state.editor, ...current };
       if (plainTextFromHtml(editor.body).length > 100000) throw new Error('La carta supera el límite de 100.000 caracteres.');
       const storageKey = this.localDraftKey || this.localDraftKeyFor(editor.letterId ? `letter:${editor.letterId}` : 'new');
-      if (!editor.letterId && !this.hasDraftBody(editor.body)) {
+      const allowEmptyForMedia = options.allowEmptyForMedia === true;
+      if (!editor.letterId && !this.hasDraftBody(editor.body) && !allowEmptyForMedia) {
         await this.clearEmptyNewDraft(storageKey);
         this.state.editor = { ...editor, saving: false, saved: false, pendingSync: false, localOnly: false };
-        this.updateSaveStatus('Escribe al menos una letra en el cuerpo para guardar el borrador.');
-        if (!silent) showToast('Escribe algo en la carta antes de guardar el borrador.', 'info');
+        this.updateSaveStatus('Escribe texto o adjunta una imagen para guardar el borrador.');
+        if (!silent) showToast('Escribe algo o adjunta una imagen antes de guardar el borrador.', 'info');
         return { status: 'empty' };
       }
-      if (editor.parentLetterId && !this.hasDraftBody(editor.body)) {
+      if (editor.parentLetterId && !this.hasDraftBody(editor.body) && !allowEmptyForMedia) {
         await this.clearEmptyNewDraft(storageKey);
         this.state.editor = { ...editor, saving: false, saved: false, pendingSync: false, localOnly: false };
-        this.updateSaveStatus('Escribe el contenido de tu respuesta antes de guardarla.');
-        if (!silent) showToast('Escribe algo en tu respuesta antes de guardarla.', 'info');
+        this.updateSaveStatus('Añade texto o una imagen a tu respuesta antes de guardarla.');
+        if (!silent) showToast('Añade texto o una imagen antes de guardar tu respuesta.', 'info');
         return { status: 'empty' };
       }
       if (editor.letterId && this.discardedDraftIds.has(editor.letterId)) {

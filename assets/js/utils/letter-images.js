@@ -7,6 +7,7 @@ import { sanitizeRichHtml } from './dom.js';
 export function renderLetterBodyHtml(html = '', options = {}) {
   const showPlaceholder = options.showPlaceholder !== false;
   const eagerImages = options.eagerImages === true;
+  const zoomable = options.zoomable === true;
   const doc = new DOMParser().parseFromString(sanitizeRichHtml(html), 'text/html');
   const images = [...doc.body.querySelectorAll('img[data-image-path]')];
   images.forEach((image, index) => {
@@ -30,7 +31,17 @@ export function renderLetterBodyHtml(html = '', options = {}) {
     if (!hasSource) frame.classList.add('is-pending-source');
     parent.replaceChild(frame, image);
     if (placeholder) frame.append(placeholder);
-    if (hasSource) frame.append(image);
+    if (hasSource && zoomable) {
+      const trigger = doc.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'letter-image-zoom-trigger';
+      trigger.dataset.action = 'open-letter-image';
+      trigger.setAttribute('aria-label', image.alt ? `Ampliar imagen: ${image.alt}` : 'Ampliar imagen de la carta');
+      frame.append(trigger);
+      trigger.append(image);
+    } else if (hasSource) {
+      frame.append(image);
+    }
   });
   return doc.body.innerHTML;
 }

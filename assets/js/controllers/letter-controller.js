@@ -1,9 +1,10 @@
 import { getLocalDraft, putLocalDraft, deleteLocalDraft } from '../services/local-drafts.js';
-import { plainTextFromHtml, sanitizeRichHtml, showToast, escapeHtml, beginActionToast } from '../utils/dom.js';
+import { plainTextFromHtml, sanitizeRichHtml, showToast, showConfirmDialog, escapeHtml, beginActionToast } from '../utils/dom.js';
 import { renderLetterBodyHtml, bindLetterImageLoading } from '../utils/letter-images.js';
 import { formatDate } from '../utils/format.js';
 import { captureSessionSnapshot, isCurrentSession } from '../utils/session-context.js';
 import { startBlobDownload } from '../utils/blob-download.js';
+import { createWhatsAppNoticeUrl, normalizeWhatsAppPhone } from '../services/whatsapp-notice.js';
 
 function renderExportDateTime(value, timeZone) {
   const label = escapeHtml(formatDate(value, { timeZone }));
@@ -330,7 +331,7 @@ export class LetterController {
       await this.saveDraft(true, options);
       const editor = this.state.editor;
       if (!editor?.parentLetterId && (!editor?.letterId || editor.localOnly || editor.conflict)) throw new Error('No se pudo sincronizar el borrador con el servidor. Se conserva la copia local; vuelve a intentarlo antes de enviar.');
-      if (!plainTextFromHtml(editor?.body || '').trim()) throw new Error('Escribe el contenido de la carta antes de enviarla.');
+      if (!this.hasDraftBody(editor?.body || '')) throw new Error('Añade texto o al menos una imagen a la carta antes de enviarla.');
       const preview = renderLetterBodyHtml(editor.body);
       const modal = document.createElement('div');
       modal.className = 'modal-backdrop';
@@ -402,12 +403,14 @@ export class LetterController {
         }
       };
       let result;
+      let whatsappNoticeKind = '';
       try {
       if (editor.parentLetterId) {
         feedback.update('Entregando tu respuesta y notificando a la otra persona…');
         result = await this.repository.reply({ parentLetterId: editor.parentLetterId, creationRequestId: editor.creationRequestId || crypto.randomUUID(), title, body: editor.body });
         assertCurrentOwner();
         if (result.status !== 'created') throw new Error('No se pudo enviar la respuesta.');
+        whatsappNoticeKind = 'reply';
         await deleteLocalDraft(this.localDraftKey);
         assertCurrentOwner();
         this.localDraftKey = this.localDraftKeyFor(`new:${crypto.randomUUID()}`);
@@ -424,6 +427,7 @@ export class LetterController {
         assertCurrentOwner();
         if (result.status === 'recipient_unavailable') throw new Error('Tu borrador está guardado, pero la segunda cuenta todavía no está creada. Cuando tu esposa se registre podrás enviarlo.');
         if (result.status !== 'sent' && result.status !== 'already_sent') throw new Error('No se pudo enviar la carta.');
+        if (result.status === 'sent') whatsappNoticeKind = 'letter';
         await deleteLocalDraft(this.localDraftKeyFor(`letter:${current.letterId}`));
         assertCurrentOwner();
         try { localStorage.removeItem(this.emergencyDraftStorageKey()); } catch {}
@@ -436,7 +440,18 @@ export class LetterController {
       this.invalidateRouteCache();
       await this.openRoute('sent', true, { focus: true, skipHistory: true });
       assertCurrentOwner();
-      feedback.success('Tu carta se envió y la carpeta Enviadas ya está actualizada.');
+      if (whatsappNoticeKind) {
+        try {
+          await this.promptWhatsAppNotice(owner, whatsappNoticeKind);
+          assertCurrentOwner();
+        } catch (noticeError) {
+          if (!isCurrentSession(this.session, owner)) throw noticeError;
+          showToast('La carta sí se envió, pero no se pudo preparar el aviso de WhatsApp.', 'info');
+        }
+      }
+      feedback.success(whatsappNoticeKind === 'reply'
+        ? 'Tu respuesta se envió y la conversación ya está actualizada.'
+        : 'Tu carta se envió y la carpeta Enviadas ya está actualizada.');
       } catch (error) {
         if (!isCurrentSession(this.session, owner) || error?.code === 'SESSION_CHANGED') {
           feedback.dismiss();
@@ -446,6 +461,47 @@ export class LetterController {
         error.actionFeedbackShown = true;
         throw error;
       }
+    }
+
+    async promptWhatsAppNotice(owner, kind = 'letter') {
+      if (!isCurrentSession(this.session, owner)) return false;
+      // Relee el permiso antes de cada aviso: el número en memoria puede haber
+      // quedado obsoleto si la otra persona retiró su consentimiento.
+      const settingsResult = await this.repository.settings();
+      if (!isCurrentSession(this.session, owner)) return false;
+      this.state.profile = { ...(this.state.profile || {}), ...(settingsResult.profile || {}) };
+      const partnerPhone = normalizeWhatsAppPhone(settingsResult.profile?.partnerWhatsAppPhone);
+
+      if (!partnerPhone) {
+        await showConfirmDialog({
+          title: 'Avisos por WhatsApp',
+          message: 'La otra persona todavía no ha agregado y compartido su número de WhatsApp.',
+          detail: 'Para recibir estos avisos, cada persona debe guardar su propio número y activar «Compartir con la otra cuenta» en Configuración. No se comparte ningún número sin ese permiso.',
+          confirmLabel: 'Entendido',
+          cancelLabel: 'Cerrar',
+          tone: 'neutral',
+          icon: '☏'
+        });
+        return false;
+      }
+
+      const isReply = kind === 'reply';
+      const approved = await showConfirmDialog({
+        title: '¿Avisar por WhatsApp?',
+        message: isReply
+          ? 'Tu respuesta se envió correctamente. ¿Quieres avisarle a la otra persona por WhatsApp?'
+          : 'Tu carta se envió correctamente. ¿Quieres avisarle a la otra persona por WhatsApp?',
+        detail: 'Se abrirá WhatsApp con un mensaje preparado. El aviso no se enviará hasta que lo confirmes dentro de WhatsApp.',
+        confirmLabel: 'Abrir WhatsApp',
+        cancelLabel: 'Ahora no',
+        tone: 'neutral',
+        icon: '☏'
+      });
+      if (!approved || !isCurrentSession(this.session, owner)) return false;
+      const url = createWhatsAppNoticeUrl(partnerPhone, kind);
+      if (!url) return false;
+      window.location.assign(url);
+      return true;
     }
 
     closeModal() {
@@ -525,7 +581,7 @@ export class LetterController {
       const current = this.readEditorFromDom();
       const editor = { ...this.state.editor, ...current };
       if (!editor?.editingSent || !editor.letterId) throw new Error('No hay una carta enviada en edición.');
-      if (!plainTextFromHtml(editor.body || '').trim()) throw new Error('El contenido de la carta no puede quedar vacío.');
+      if (!this.hasDraftBody(editor.body || '')) throw new Error('La carta debe contener texto o al menos una imagen.');
       if (plainTextFromHtml(editor.body || '').length > 100000) throw new Error('La carta supera el límite de 100.000 caracteres.');
       const owner = captureSessionSnapshot(this.session);
       if (!owner) throw new Error('No hay una sesión activa.');

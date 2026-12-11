@@ -28,7 +28,8 @@ test('el recolector solo considera rutas privadas conocidas y aplica 30 días de
   assert.match(sql, /after delete on public\.letter_versions/i);
   assert.match(sql, /no se borra ningún objeto Storage/i);
   assert.match(worker, /NR_MEDIA_CLEANUP_TOKEN/);
-  assert.match(worker, /deletePrivateObject\(job\.object_path\)/);
+  assert.match(worker, /const objectPath = job\?\.object_path;/);
+  assert.match(worker, /!isAllowedCleanupObjectPath\(objectPath\)[\s\S]*?deletePrivateObject\(baseUrl, credential, objectPath\)/);
   assert.match(workflow, /schedule:/);
   assert.match(workflow, /NR_MEDIA_CLEANUP_TOKEN/);
 });

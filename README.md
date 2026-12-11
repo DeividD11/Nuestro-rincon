@@ -82,7 +82,8 @@ Su arquitectura mantiene separados los modelos, las vistas, los controladores, l
 - Vista previa y envío de borradores directamente desde sus tarjetas, incluidos los borradores locales pendientes de sincronización y las respuestas guardadas localmente.
 - Envío de cartas y respuestas dentro de conversaciones.
 - Navegación entre cartas y respuestas del mismo hilo sin recargar la aplicación ni volver a solicitar cada carta ya cargada.
-- Hasta seis imágenes por carta o respuesta; se redimensionan y rasterizan en el navegador antes de subirlas y se muestran con límites adecuados al diseño adaptable.
+- Hasta seis imágenes por carta o respuesta; una carta o respuesta puede contener únicamente imágenes, sin texto. Se redimensionan y rasterizan en el navegador antes de subirlas y se muestran con límites adecuados al diseño adaptable.
+- Ampliación de imágenes privadas desde la lectura de cartas y respuestas, sin exponer rutas del almacenamiento.
 - Miniaturas privadas optimizadas para `letter-stamp` (96 × 96, calidad 72 cuando Storage Image Transformations está disponible), con carga diferida, decodificación asíncrona, placeholder animado y fallback automático al original.
 - Bandejas de entrada y enviados.
 - Organización mediante Borradores, Favoritos, Archivo y Papelera.
@@ -104,7 +105,7 @@ Lucía escribe a Mateo: «Hoy pasé por el parque donde conversamos por primera 
 - Detección de conflictos cuando el contenido remoto y el local han cambiado de forma distinta.
 - Recuperación de copias pendientes al volver a abrir la aplicación o recuperar la conexión.
 - Protección para que un guardado automático atrasado no restaure por accidente un borrador que ya está en Papelera.
-- Un borrador nuevo solo se crea cuando el cuerpo contiene texto real; entrar al editor o completar solamente el título no crea registros vacíos.
+- Un borrador nuevo solo se crea cuando el cuerpo contiene texto real, salvo el registro temporal previo requerido para adjuntar una imagen privada; entrar al editor o completar solamente el título no crea registros vacíos.
 
 La copia local permite recuperar el texto aunque la última petición de red no alcance el servidor. El navegador no puede garantizar que una solicitud pendiente se complete al cerrar la pestaña; por eso la recuperación local no depende de la última escritura remota.
 
@@ -118,6 +119,7 @@ La copia local permite recuperar el texto aunque la última petición de red no 
 - Inicio y cierre de sesión.
 - Gestión, revocación individual y revocación masiva de todas las demás sesiones sin cerrar la sesión actual.
 - Avatar de perfil desde una imagen local, con optimización, cambio y eliminación.
+- Número opcional de WhatsApp por cuenta, con consentimiento independiente para compartirlo con la otra persona. Después de enviar una carta o respuesta se puede abrir WhatsApp con un aviso genérico; nunca se envía automáticamente ni incluye el contenido de la carta. El backend quedó activado en Supabase el 11 de diciembre de 2026: migración `20261211063843_whatsapp_contact_sharing.sql` aplicada y `letters-api` v20 activa. El autoguardado y las escrituras de borradores usan el grupo de límite independiente `draft` (90 solicitudes por usuario/minuto), mientras las escrituras generales conservan 30/minuto. Para que aparezca en producción aún debe publicarse este frontend y cada cuenta debe registrar su número y consentimiento (consulta [`WHATSAPP_CONTACTS.md`](docs/WHATSAPP_CONTACTS.md)).
 - Renovación de sesión y control de expiración.
 - Cambio de nombre visible, nombre de usuario, correo informativo y contraseña.
 - Recuperación de contraseña con un código de respaldo individual de un solo uso durante el registro, compatible con la función de autenticación actualmente desplegada.

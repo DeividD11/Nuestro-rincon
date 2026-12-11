@@ -156,6 +156,26 @@ export function renderSettings(view, state) {
         </form>
       </section>
 
+      <section class="setting-card whatsapp-contact-card">
+        ${renderSettingHeading('☏', 'Avisos por WhatsApp', 'Comparte tu número de forma voluntaria para que la otra cuenta pueda avisarte cuando te escriba. No se envían mensajes automáticamente.')}
+        <form id="whatsapp-contact-form" method="post">
+          <div class="field">
+            <label for="whatsapp-phone">Tu número de WhatsApp</label>
+            <input id="whatsapp-phone" name="phoneNumber" type="tel" inputmode="tel" autocomplete="tel" value="${escapeHtml(state.profile?.whatsappPhone || '')}" placeholder="+573001234567" maxlength="24" aria-describedby="whatsapp-phone-help">
+            <small class="muted" id="whatsapp-phone-help">Incluye el signo +, el código de país y tu número. Ejemplo: +573001234567.</small>
+          </div>
+          <div class="field setting-toggle-field">
+            <label class="setting-toggle" for="whatsapp-phone-share">
+              <span class="setting-toggle-copy"><strong>Compartir mi número con la otra cuenta</strong><small>La otra persona podrá abrir WhatsApp para avisarte cuando te envíe una carta o respuesta.</small></span>
+              <input id="whatsapp-phone-share" class="toggle-input" type="checkbox" name="shareWithPartner" ${state.profile?.whatsappPhoneShared === true ? 'checked' : ''}>
+              <span class="toggle-track" aria-hidden="true"></span>
+            </label>
+          </div>
+          <p class="muted">${state.profile?.partnerWhatsAppPhone ? 'La otra persona ya compartió su número contigo. Podrás usarlo para preparar avisos después de enviar cartas.' : 'Para que los avisos funcionen en ambos sentidos, la otra persona también debe guardar su número y activar la opción de compartirlo.'}</p>
+          <button class="btn btn-primary" type="submit">Guardar número y permiso</button>
+        </form>
+      </section>
+
       <section class="setting-card account-card">
         ${renderSettingHeading('＠', 'Datos de la cuenta', 'Actualiza tu usuario o tu correo de contacto. Se requiere tu contraseña actual para confirmar.')}
         <form id="account-form" method="post">

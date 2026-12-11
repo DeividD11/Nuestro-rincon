@@ -160,13 +160,21 @@ export function renderList(view, state) {
       trash: ['⌫', 'Elementos descartados', 'Recupera una carta para devolverla a su sección o elimina definitivamente los elementos que ya no necesitas.']
     }[state.route];
     const context = folderCopy ? `<aside class="folder-context folder-${state.route}"><span class="folder-context-icon" aria-hidden="true">${folderCopy[0]}</span><div><strong>${folderCopy[1]}</strong><p>${folderCopy[2]}</p></div></aside>` : '';
-    const hasTrashItems = state.route === 'trash' && ((state.letters || []).length > 0 || state.pagination?.hasMore);
+    const hasTrashItems = state.route === 'trash' && !state.routeLoading && ((state.letters || []).length > 0 || Boolean(state.pagination?.hasMore));
+    const hasDraftItems = state.route === 'drafts' && !state.routeLoading && (
+      (state.letters || []).length > 0
+      || (state.localReplyDrafts || []).length > 0
+      || Boolean(state.localDraftPreview)
+      || Boolean(state.pagination?.hasMore)
+    );
     let headingActions = '<a class="btn btn-primary" href="#/write" data-route="write">＋ Escribir carta</a>';
     if (state.route === 'trash') {
       headingActions = hasTrashItems
         ? `<button class="btn btn-danger btn-small" type="button" data-action="delete-all-trash" ${state.trashBulkActionPending ? 'disabled aria-busy="true"' : ''}>${state.trashBulkActionPending ? 'Vaciando papelera…' : 'Eliminar todo de la papelera'}</button>` : '';
     } else if (state.route === 'drafts') {
-      const discardAction = `<button class="btn btn-danger btn-small" type="button" data-action="delete-all-drafts" ${state.draftBulkActionPending ? 'disabled aria-busy="true"' : ''}>${state.draftBulkActionPending ? 'Descartando borradores…' : 'Descartar todos los borradores'}</button>`;
+      const discardAction = hasDraftItems
+        ? `<button class="btn btn-danger btn-small" type="button" data-action="delete-all-drafts" ${state.draftBulkActionPending ? 'disabled aria-busy="true"' : ''}>${state.draftBulkActionPending ? 'Descartando borradores…' : 'Descartar todos los borradores'}</button>`
+        : '';
       headingActions = `${discardAction}<a class="btn btn-primary" href="#/write" data-route="write">＋ Escribir carta</a>`;
     }
     headingActions = headingActions ? `<div class="heading-actions">${headingActions}</div>` : '';
@@ -242,7 +250,7 @@ export function renderLetterContent(view, state) {
     const threadBoundary = Math.min(threadItems.length, Math.max(0, Number(data.threadLoadedOlderCount || 0)));
     const olderTimeline = threadItems.slice(0, threadBoundary).map(renderThreadItem).join('');
     const newerTimeline = threadItems.slice(threadBoundary).map(renderThreadItem).join('');
-    const paper = `<article class="letter-paper" id="printable-letter"><div class="letter-paper-inner"><span class="eyebrow">${isDraft ? 'Borrador privado' : 'Correspondencia personal'}</span><h2>${escapeHtml(letter.title || 'Sin título')}</h2><div class="letter-byline"><span>De: ${senderName}</span><span>Para: ${recipientName}</span>${renderDateTime(letter.sent_at || letter.created_at, { timeZone: state.settings?.time_zone })}${!isDraft ? `<span class="delivery-status">${deliveryStatusMarkup}</span>` : ''}</div><div class="letter-body">${renderLetterBodyHtml(letter.body || '')}</div><p class="letter-signature">Con cariño, ${senderName}</p></div></article>`;
+    const paper = `<article class="letter-paper" id="printable-letter"><div class="letter-paper-inner"><span class="eyebrow">${isDraft ? 'Borrador privado' : 'Correspondencia personal'}</span><h2>${escapeHtml(letter.title || 'Sin título')}</h2><div class="letter-byline"><span>De: ${senderName}</span><span>Para: ${recipientName}</span>${renderDateTime(letter.sent_at || letter.created_at, { timeZone: state.settings?.time_zone })}${!isDraft ? `<span class="delivery-status">${deliveryStatusMarkup}</span>` : ''}</div><div class="letter-body">${renderLetterBodyHtml(letter.body || '', { zoomable: true })}</div><p class="letter-signature">Con cariño, ${senderName}</p></div></article>`;
     const threadCount = threadItems.length;
     const threadPager = data.threadHasMore
       ? `<div class="thread-pagination" data-pagination-sentinel><button class="btn btn-ghost btn-small" type="button" data-action="load-older-thread" ${data.threadLoading ? 'disabled aria-busy="true"' : ''}>${data.threadLoading ? 'Cargando cartas anteriores…' : '↑ Cargar cartas anteriores'}</button><span>${threadCount} cargadas</span></div>`

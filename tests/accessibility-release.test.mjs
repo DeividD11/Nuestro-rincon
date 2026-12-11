@@ -49,7 +49,7 @@ test('la vista ofrece un enlace de salto y conserva navegación nombrada, ruta a
   assert.match(root.innerHTML, /<nav id="primary-navigation"[^>]*aria-label="Principal"/);
   assert.match(root.innerHTML, /data-route="inbox"[^>]*aria-current="page"/);
   assert.match(root.innerHTML, /<main[^>]*id="main-content"[^>]*tabindex="-1"/);
-  assert.match(root.innerHTML, /<h1 id="page-heading" tabindex="-1">Mi buzón<\/h1>/);
+  assert.match(root.innerHTML, /<h1 id="page-heading" tabindex="-1"><span class="topbar-desktop-title">Mi buzón<\/span><\/h1>/);
   assert.match(root.innerHTML, /aria-controls="primary-navigation"/);
 });
 
@@ -288,7 +288,7 @@ test('las tarjetas de la Papelera conservan nombre visible y contraste AA en amb
   const appCss = await read('../assets/css/app.css');
   assert.doesNotMatch(view, /class="letter-card-main"[^>]*aria-label=/);
   assert.match(view, /class="letter-card-main"[^>]*data-letter-id=/);
-  assert.match(view, /renderLetterBodyHtml\(letter\.body \|\| ''\)/);
+  assert.match(view, /renderLetterBodyHtml\(letter\.body \|\| '', \{ zoomable: true \}\)/);
   assert.match(view, /renderThreadItem[\s\S]*?conversation-preview-text/);
   assert.doesNotMatch(view, /\bfmtBody\b/);
   assert.match(appCss, /\.status-pill\{[^}]*background:#f2e8df;color:#80513f\}/);
