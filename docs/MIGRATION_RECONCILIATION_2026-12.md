@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Reconciliación de migraciones — inventario local actualizado al 11 de diciembre de 2026
 
 ## Inventario local del ZIP
@@ -6,6 +7,14 @@
 - Los archivos representan **34 contenidos byte a byte distintos**, porque hay tres pares duplicados exactos.
 - Se añadió `20261211063843_whatsapp_contact_sharing.sql` para almacenar un teléfono E.164 opcional y el consentimiento de compartirlo. **Aplicada en el proyecto remoto el 11 de diciembre de 2026 y registrada en el ledger con la versión `20261211063843`.**
 - Se añadió `20261211065552_separate_draft_autosave_rate_limit.sql` para aislar las operaciones de creación y guardado de borradores del límite de escrituras generales. **Aplicada en el proyecto remoto el 11 de diciembre de 2026 y registrada en el ledger con la versión `20261211065552`; el grupo `draft` permite hasta 90 solicitudes por usuario y minuto, frente a 30 para `write`.**
+=======
+# Reconciliación de migraciones — corte 2 de diciembre de 2026
+
+## Inventario local del ZIP
+
+- El paquete contiene **35 archivos `.sql`** en `supabase/migrations/`.
+- Los archivos representan **32 contenidos byte a byte distintos**, porque hay tres pares duplicados exactos.
+>>>>>>> 218c14e9d8a742cca96b018c55fdef6de43843a9
 - Este total describe únicamente los archivos presentes en el ZIP: **no es el recuento del ledger remoto ni el número de migraciones aplicadas**.
 - El estado remoto, versiones aplicadas y resultado comparativo se conservan exclusivamente en [`REMOTE_BASELINE.md`](REMOTE_BASELINE.md).
 

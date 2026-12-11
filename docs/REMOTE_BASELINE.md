@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 # Estado remoto vigente — corte 2026-12-11 UTC / 2026-12-11 America/Bogota
+=======
+# Estado remoto vigente — corte 2026-12-02 UTC / 2026-12-01 America/Bogota
+>>>>>>> 218c14e9d8a742cca96b018c55fdef6de43843a9
 
 > **Fuente única del estado remoto actual.** Este bloque es la referencia canónica para el estado del proyecto, despliegues, transporte, migraciones aplicadas y reconciliación con el ZIP. Los informes y runbooks deben enlazar aquí en lugar de mantener copias de estos valores. El contenido posterior a “Archivo histórico de snapshots” es histórico y no representa el estado vigente.
 
@@ -9,7 +13,11 @@ Proyecto `tiqbmuubpbmxqvtkcdhq`: `ACTIVE_HEALTHY`, PostgreSQL 17.11, región `us
 | Elemento | Estado al corte | Clasificación |
 |---|---|---|
 | `auth-api` v11 | `ACTIVE` | **Activo en producción** |
+<<<<<<< HEAD
 | `letters-api` v20 | `ACTIVE` | **Activo en producción** |
+=======
+| `letters-api` v18 | `ACTIVE` | **Activo en producción** |
+>>>>>>> 218c14e9d8a742cca96b018c55fdef6de43843a9
 | `media-cleanup-worker` | Incluido en el ZIP; no desplegado | **Incluido en el paquete / pendiente de despliegue** |
 | `pg_cron` y limpieza diaria | No instalado / no programada | **Pendiente de activación** |
 | Web Push | Código/rutas preparados; no hay envío externo habilitado ni secretos VAPID activos en producción | **Preparado localmente / no activo en producción** |
@@ -22,17 +30,29 @@ El worker de limpieza requiere secretos específicos, publicación coordinada y 
 
 ## Migraciones y reconciliación
 
+<<<<<<< HEAD
 El ledger remoto contiene **30 entradas**. Las últimas cuatro entradas son `20261202013312_harden_default_privileges_and_rls_fail_closed`, `20261202013439_prepare_private_media_cleanup_discovery_and_reference_guards`, `20261211063843_whatsapp_contact_sharing` y `20261211065552_separate_draft_autosave_rate_limit`. Las dos últimas se aplicaron el 11 de diciembre de 2026 y se verificaron mediante consultas SQL después de la aplicación.
 
 El inventario local de SQL —incluidos los duplicados exactos— se mantiene exclusivamente en [`MIGRATION_RECONCILIATION_2026-12.md`](MIGRATION_RECONCILIATION_2026-12.md). La comparación remota registra **21 coincidencias exactas de versión**, ocho entradas remotas históricas sin SQL fuente en el ZIP y una diferencia de timestamp: la entrada remota `20261128031503` corresponde por contenido al archivo local `20261128030000_withdraw_sent_letters_and_owner_purge.sql`. No se deben contar los archivos SQL locales como entradas aplicadas.
 
 No se debe fabricar SQL de las fuentes históricas ausentes ni ejecutar `supabase db push`, `supabase db reset --linked` o `supabase migration repair` masivo para forzar la coincidencia. El frontend de la versión v77 sigue pendiente de publicación en GitHub Pages. `letters-api` v20 está activo en producción; sus cambios recientes añaden el contrato de WhatsApp, permiten el borrador provisional de imagen solo con `allowEmptyForMedia=true` y separan el grupo `draft` (90 solicitudes por minuto) del grupo general `write` (30 por minuto).
+=======
+El ledger remoto contiene **28 entradas**. Las dos últimas entradas son `20261202013312_harden_default_privileges_and_rls_fail_closed` y `20261202013439_prepare_private_media_cleanup_discovery_and_reference_guards`; ambas se aplicaron al proyecto principal tras ensayos transaccionales con `ROLLBACK` y se verificaron mediante SQL.
+
+El inventario local de SQL —incluidos los duplicados exactos— se mantiene exclusivamente en [`MIGRATION_RECONCILIATION_2026-12.md`](MIGRATION_RECONCILIATION_2026-12.md). La comparación remota registra **19 coincidencias exactas de versión**, ocho entradas remotas históricas sin SQL fuente en el ZIP y una diferencia de timestamp: la entrada remota `20261128031503` corresponde por contenido al archivo local `20261128030000_withdraw_sent_letters_and_owner_purge.sql`. No se deben contar los archivos SQL locales como entradas aplicadas.
+
+No se debe fabricar SQL de las fuentes históricas ausentes ni ejecutar `supabase db push`, `supabase db reset --linked` o `supabase migration repair` masivo para forzar la coincidencia. La versión local de `letters-api`, el frontend y los cambios de transporte requieren pruebas aisladas y publicación conjunta.
+>>>>>>> 218c14e9d8a742cca96b018c55fdef6de43843a9
 
 ## Seguridad, privilegios y observaciones
 
 Los privilegios por defecto del propietario `postgres` en `public` ya no otorgan privilegios de tabla/secuencia a `anon` o `authenticated`, y las funciones nuevas ya no reciben `EXECUTE` de `PUBLIC`, `anon` o `authenticated`. Los defaults explícitos de `service_role` permanecen. `public.rls_auto_enable()` vuelve a lanzar errores, y el event trigger `ensure_rls` continúa habilitado.
 
+<<<<<<< HEAD
 La cola `private_media_cleanup_jobs` tiene 0 jobs pendientes, 0 en procesamiento y 4 completados. Los advisors no reportan incidencias warning/critical abiertas; permanecen hallazgos informativos de RLS sin políticas y de índices sin uso observado. No se eliminó ninguno.
+=======
+La cola `private_media_cleanup_jobs` tiene 0 jobs pendientes, 0 en procesamiento y 4 completados. Los advisors no reportan warnings/critical de seguridad ni salud; permanecen hallazgos informativos de RLS sin políticas y de índices sin uso observado. No se eliminó ninguno.
+>>>>>>> 218c14e9d8a742cca96b018c55fdef6de43843a9
 
 La evidencia fechada de las migraciones aplicadas está en [`PRODUCTION_REMEDIATION_2026-12-02.md`](PRODUCTION_REMEDIATION_2026-12-02.md). Los procedimientos y condiciones previas de publicación están en [`SYNC_RELEASE_RUNBOOK.md`](SYNC_RELEASE_RUNBOOK.md). El resumen versionado se encuentra en [`../REMEDIATION_README.md`](../REMEDIATION_README.md).
 
@@ -40,7 +60,11 @@ La evidencia fechada de las migraciones aplicadas está en [`PRODUCTION_REMEDIAT
 
 # Archivo histórico de snapshots — no representa el estado remoto vigente
 
+<<<<<<< HEAD
 Los apartados siguientes conservan observaciones de fechas anteriores. Para el estado actual, usa la sección inicial “Estado remoto vigente — 11 de diciembre de 2026”. No tomes sus versiones ni conteos históricos como valores actuales.
+=======
+Los apartados siguientes conservan observaciones de fechas anteriores. Para el estado actual, usa la sección inicial “Estado remoto vigente — 2 de diciembre de 2026”. No tomes sus versiones ni conteos históricos como valores actuales.
+>>>>>>> 218c14e9d8a742cca96b018c55fdef6de43843a9
 
 # Snapshot histórico de Supabase (verificación de solo lectura, 24 de noviembre de 2026)
 
